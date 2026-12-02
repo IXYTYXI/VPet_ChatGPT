@@ -1,0 +1,275 @@
+mod mod_scanner;
+mod screen_capture;
+mod settings_store;
+
+use mod_scanner::{AssetGuard, ScannedMod};
+use serde::Serialize;
+use std::fs;
+use std::path::PathBuf;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::Arc;
+use std::time::Duration;
+use tauri::http::{header, Response, StatusCode};
+use tauri::{Emitter, Manager, PhysicalPosition, State, WebviewWindow};
+
+pub struct AppState {
+    pub asset_guard: AssetGuard,
+    pub click_through: Arc<AtomicBool>,
+}
+
+#[derive(Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct CursorPayload {
+    x: f64,
+    y: f64,
+    inside: bool,
+    click_through: bool,
+}
+
+#[derive(Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct ScreenBounds {
+    x: f64,
+    y: f64,
+    width: f64,
+    height: f64,
+    win_x: f64,
+    win_y: f64,
+    win_width: f64,
+    win_height: f64,
+    scale_factor: f64,
+}
+
+#[tauri::command]
+fn scan_vpet_mods(extra_paths: Vec<String>, state: State<'_, AppState>) -> Vec<ScannedMod> {
+    mod_scanner::scan_all_mods(&extra_paths, &state.asset_guard)
+}
+
+#[tauri::command]
+fn set_click_through(window: WebviewWindow, ignore: bool, state: State<'_, AppState>) -> Result<(), String> {
+    let prev = state.click_through.swap(ignore, Ordering::Relaxed);
+    if prev != ignore {
+        window
+            .set_ignore_cursor_events(ignore)
+            .map_err(|e| e.to_string())?;
+    }
+    Ok(())
+}
+
+#[tauri::command]
+fn move_pet_window(window: WebviewWindow, x: f64, y: f64) -> Result<(), String> {
+    let scale = window.scale_factor().unwrap_or(1.0);
+    let phys_x = (x * scale).round() as i32;
+    let phys_y = (y * scale).round() as i32;
+    window
+        .set_position(PhysicalPosition::new(phys_x, phys_y))
+        .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+fn get_screen_bounds(window: WebviewWindow) -> Result<ScreenBounds, String> {
+    let scale = window.scale_factor().unwrap_or(1.0);
+    let win_pos = window.outer_position().map_err(|e| e.to_string())?;
+    let win_size = window.inner_size().map_err(|e| e.to_string())?;
+
+    if let Ok(Some(monitor)) = window.current_monitor() {
+        let m_pos = monitor.position();
+        let m_size = monitor.size();
+        Ok(ScreenBounds {
+            x: m_pos.x as f64 / scale,
+            y: m_pos.y as f64 / scale,
+            width: m_size.width as f64 / scale,
+            height: m_size.height as f64 / scale,
+            win_x: win_pos.x as f64 / scale,
+            win_y: win_pos.y as f64 / scale,
+            win_width: win_size.width as f64 / scale,
+            win_height: win_size.height as f64 / scale,
+            scale_factor: scale,
+        })
+    } else {
+        Ok(ScreenBounds {
+            x: 0.0,
+            y: 0.0,
+            width: 1440.0,
+            height: 900.0,
+            win_x: win_pos.x as f64 / scale,
+            win_y: win_pos.y as f64 / scale,
+            win_width: win_size.width as f64 / scale,
+            win_height: win_size.height as f64 / scale,
+            scale_factor: scale,
+        })
+    }
+}
+
+#[tauri::command]
+async fn capture_screen(window: WebviewWindow, hide_pet: bool) -> Result<String, String> {
+    if hide_pet {
+        let _ = window.hide();
+        std::thread::sleep(Duration::from_millis(120));
+    }
+    let res = tauri::async_runtime::spawn_blocking(screen_capture::capture_screen_jpeg_data_url)
+        .await
+        .map_err(|e| format!("截图任务异常: {e}"))?;
+    if hide_pet {
+        let _ = window.show();
+    }
+    res
+}
+
+#[tauri::command]
+fn load_app_settings(app: tauri::AppHandle) -> Result<Option<String>, String> {
+    settings_store::load_settings_raw(&app)
+}
+
+#[tauri::command]
+fn save_app_settings(app: tauri::AppHandle, json: String) -> Result<(), String> {
+    settings_store::save_settings_raw(&app, &json)
+}
+
+#[tauri::command]
+async fn pick_mod_folder() -> Result<Option<String>, String> {
+    tauri::async_runtime::spawn_blocking(settings_store::pick_folder_dialog)
+        .await
+        .map_err(|e| format!("文件夹选择异常: {e}"))?
+}
+
+fn spawn_cursor_watcher(window: WebviewWindow, click_through: Arc<AtomicBool>) {
+    std::thread::spawn(move || {
+        let mut was_inside = false;
+        let mut last_x = -9999.0_f64;
+        let mut last_y = -9999.0_f64;
+
+        loop {
+            std::thread::sleep(Duration::from_millis(40));
+
+            let (Ok(cursor), Ok(win_pos), Ok(win_size), Ok(scale)) = (
+                window.cursor_position(),
+                window.outer_position(),
+                window.inner_size(),
+                window.scale_factor(),
+            ) else {
+                continue;
+            };
+
+            let rel_x = (cursor.x - win_pos.x as f64) / scale;
+            let rel_y = (cursor.y - win_pos.y as f64) / scale;
+            let w = win_size.width as f64 / scale;
+            let h = win_size.height as f64 / scale;
+
+            let inside = rel_x >= -8.0 && rel_x <= w + 8.0 && rel_y >= -8.0 && rel_y <= h + 8.0;
+            let moved = (rel_x - last_x).abs() > 1.0 || (rel_y - last_y).abs() > 1.0;
+
+            if (inside && moved) || (inside != was_inside) {
+                was_inside = inside;
+                last_x = rel_x;
+                last_y = rel_y;
+                let _ = window.emit(
+                    "pet-cursor",
+                    CursorPayload {
+                        x: rel_x,
+                        y: rel_y,
+                        inside,
+                        click_through: click_through.load(Ordering::Relaxed),
+                    },
+                );
+            }
+        }
+    });
+}
+
+#[cfg_attr(mobile, tauri::mobile_entry_point)]
+pub fn run() {
+    let asset_guard = AssetGuard::default();
+    if let Some(default_dir) = mod_scanner::default_mods_dir() {
+        asset_guard.set_roots(vec![default_dir]);
+    }
+    let guard_for_protocol = asset_guard.clone();
+    let click_through = Arc::new(AtomicBool::new(false));
+    let click_through_for_setup = click_through.clone();
+
+    tauri::Builder::default()
+        .manage(AppState {
+            asset_guard,
+            click_through,
+        })
+        .register_uri_scheme_protocol("vpetasset", move |_ctx, request| {
+            let raw_path = request.uri().path().trim_start_matches('/');
+            let mut decoded = percent_encoding::percent_decode_str(raw_path)
+                .decode_utf8_lossy()
+                .to_string();
+
+            #[cfg(unix)]
+            if !decoded.starts_with('/') {
+                decoded = format!("/{decoded}");
+            }
+
+            let candidate = PathBuf::from(&decoded);
+            let Some(valid_path) = guard_for_protocol.is_allowed(&candidate) else {
+                return Response::builder()
+                    .status(StatusCode::FORBIDDEN)
+                    .header(header::ACCESS_CONTROL_ALLOW_ORIGIN, "*")
+                    .body(b"Forbidden asset path".to_vec())
+                    .unwrap();
+            };
+
+            match fs::read(&valid_path) {
+                Ok(bytes) => {
+                    let mime = if valid_path
+                        .extension()
+                        .and_then(|s| s.to_str())
+                        .map(|e| e.eq_ignore_ascii_case("png"))
+                        .unwrap_or(false)
+                    {
+                        "image/png"
+                    } else {
+                        "application/octet-stream"
+                    };
+
+                    Response::builder()
+                        .status(StatusCode::OK)
+                        .header(header::CONTENT_TYPE, mime)
+                        .header(header::ACCESS_CONTROL_ALLOW_ORIGIN, "*")
+                        .header(header::CACHE_CONTROL, "public, max-age=86400")
+                        .body(bytes)
+                        .unwrap()
+                }
+                Err(_) => Response::builder()
+                    .status(StatusCode::NOT_FOUND)
+                    .header(header::ACCESS_CONTROL_ALLOW_ORIGIN, "*")
+                    .body(b"Not found".to_vec())
+                    .unwrap(),
+            }
+        })
+        .setup(move |app| {
+            if let Some(window) = app.get_webview_window("main") {
+                // Position near bottom-right of primary/current monitor
+                if let (Ok(Some(monitor)), Ok(scale), Ok(win_size)) = (
+                    window.current_monitor(),
+                    window.scale_factor(),
+                    window.inner_size(),
+                ) {
+                    let m_pos = monitor.position();
+                    let m_size = monitor.size();
+                    let margin_right = (40.0 * scale) as i32;
+                    let margin_bottom = (72.0 * scale) as i32;
+                    let target_x = m_pos.x + m_size.width as i32 - win_size.width as i32 - margin_right;
+                    let target_y = m_pos.y + m_size.height as i32 - win_size.height as i32 - margin_bottom;
+                    let _ = window.set_position(PhysicalPosition::new(target_x.max(0), target_y.max(0)));
+                }
+                spawn_cursor_watcher(window, click_through_for_setup.clone());
+            }
+            Ok(())
+        })
+        .invoke_handler(tauri::generate_handler![
+            scan_vpet_mods,
+            set_click_through,
+            move_pet_window,
+            get_screen_bounds,
+            capture_screen,
+            load_app_settings,
+            save_app_settings,
+            pick_mod_folder,
+        ])
+        .run(tauri::generate_context!())
+        .expect("error while running VPet-GPT application");
+}
