@@ -1,3 +1,5 @@
+import { invoke } from "@tauri-apps/api/core";
+import { listen } from "@tauri-apps/api/event";
 import { AppSettings, normalizeBaseUrl } from "./settings";
 
 export interface ChatTurn {
@@ -16,10 +18,81 @@ export interface StreamChatParams {
   onToken: (fullRawText: string) => void;
 }
 
+export interface CodexAuthStatus {
+  cliFound: boolean;
+  cliPath: string | null;
+  authFound: boolean;
+  ready: boolean;
+  message: string;
+}
+
+export async function checkCodexAuthStatus(): Promise<CodexAuthStatus> {
+  try {
+    return await invoke<CodexAuthStatus>("check_codex_auth");
+  } catch (e) {
+    return {
+      cliFound: false,
+      cliPath: null,
+      authFound: false,
+      ready: false,
+      message: `无法检测本机登录状态: ${e}`,
+    };
+  }
+}
+
 export async function streamChatCompletion(params: StreamChatParams): Promise<string> {
+  if (params.settings.authMode === "codex-login") {
+    return streamViaCodexSession(params);
+  }
+  return streamViaOpenAIApi(params);
+}
+
+/**
+ * Keyless mode: Directly reuses the user's logged-in ChatGPT / Codex Desktop subscription session
+ * (~/.codex/auth.json via bundled codex-cli) with zero API key!
+ */
+async function streamViaCodexSession(params: StreamChatParams): Promise<string> {
+  const { systemPrompt, history, userText, screenshotDataUrl, onToken } = params;
+
+  const historyLines = history
+    .slice(-10)
+    .map((m) => `${m.role === "user" ? "用户" : "桌宠"}: ${m.content}`)
+    .join("\n");
+
+  const effectiveUserMsg =
+    userText ||
+    (screenshotDataUrl ? "请看看我现在的电脑屏幕画面，陪我聊聊或帮我解答上面的内容吧！" : "嗨！");
+
+  const compositePrompt = `${systemPrompt}
+
+${historyLines ? `【近期对话记录】\n${historyLines}\n` : ""}【当前用户消息】
+${effectiveUserMsg}
+
+请直接以桌宠身份回复（不要调用任何本地命令，务必在最开头保留 [mood:...|say:...|action:...] 控制标签）：`;
+
+  let unlisten: (() => void) | undefined;
+  try {
+    unlisten = await listen<string>("codex-stream-token", (ev) => {
+      if (typeof ev.payload === "string" && ev.payload.length > 0) {
+        onToken(ev.payload);
+      }
+    });
+
+    const reply = await invoke<string>("codex_session_chat", {
+      prompt: compositePrompt,
+      screenshotDataUrl: screenshotDataUrl ?? null,
+    });
+    onToken(reply);
+    return reply;
+  } finally {
+    unlisten?.();
+  }
+}
+
+async function streamViaOpenAIApi(params: StreamChatParams): Promise<string> {
   const { settings, systemPrompt, history, userText, screenshotDataUrl, signal, onToken } = params;
   if (!settings.apiKey.trim()) {
-    throw new Error("请先在设置中填写 OpenAI API Key");
+    throw new Error("当前为 API Key 模式，请填写 API Key 或切换为「免 Key · 本机 ChatGPT 登录额度」");
   }
 
   const baseUrl = normalizeBaseUrl(settings.apiBaseUrl);

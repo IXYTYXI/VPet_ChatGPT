@@ -12,7 +12,10 @@ export type OpenAIVoice =
   | "sage"
   | "shimmer";
 
+export type AuthMode = "codex-login" | "api-key";
+
 export interface AppSettings {
+  authMode: AuthMode;
   apiBaseUrl: string;
   apiKey: string;
   chatModel: string;
@@ -29,6 +32,7 @@ export interface AppSettings {
 }
 
 export const DEFAULT_SETTINGS: AppSettings = {
+  authMode: "codex-login",
   apiBaseUrl: "https://api.openai.com/v1",
   apiKey: "",
   chatModel: "gpt-4o-mini",
@@ -60,7 +64,6 @@ export async function loadSettings(): Promise<AppSettings> {
       return { ...DEFAULT_SETTINGS, ...parsed };
     }
   } catch {
-    // Fallback to localStorage in browser-only preview
     const local = localStorage.getItem(LOCAL_STORAGE_KEY);
     if (local) {
       try {
@@ -79,6 +82,6 @@ export async function saveSettings(settings: AppSettings): Promise<void> {
   try {
     await invoke("save_app_settings", { json });
   } catch {
-    // Browser preview fallback already saved in localStorage
+    // Browser preview fallback
   }
 }

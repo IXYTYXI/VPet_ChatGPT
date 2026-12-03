@@ -11,7 +11,8 @@
     "tauri": "tauri",
     "tauri:dev": "tauri dev",
     "tauri:build": "tauri build",
-    "fetch-pet": "bash scripts/fetch-default-pet.sh"
+    "fetch-pet": "bash scripts/fetch-default-pet.sh",
+    "export-codex-pet": "cargo run --manifest-path src-tauri/Cargo.toml --bin export-codex-pet --"
   },
   "dependencies": {
     "@tauri-apps/api": "^2.3.0",

@@ -83,6 +83,7 @@ export interface AnimClip {
 export interface LoadedPetModel {
   petId: string;
   modId: string;
+  petRootAbs: string;
   modManifest: VPetModManifest;
   iconPath: string | null;
   config: VPetConfig;
@@ -352,6 +353,7 @@ export function buildLoadedPets(mods: ScannedMod[]): LoadedPetModel[] {
         models.push({
           petId: pet.petId,
           modId: mod.modId,
+          petRootAbs: pet.petRootAbs,
           modManifest,
           iconPath: mod.iconPath,
           config,

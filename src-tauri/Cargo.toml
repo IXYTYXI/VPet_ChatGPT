@@ -1,13 +1,22 @@
 [package]
 name = "vpet-gpt"
 version = "0.1.0"
-description = "Cross-platform low-memory desktop pet compatible with VPet mods & OpenAI"
+description = "Cross-platform low-memory desktop pet compatible with VPet mods & ChatGPT/Codex"
 authors = ["VPet-GPT"]
 edition = "2021"
+default-run = "vpet-gpt"
 
 [lib]
 name = "vpet_gpt_lib"
 crate-type = ["staticlib", "cdylib", "rlib"]
+
+[[bin]]
+name = "vpet-gpt"
+path = "src/main.rs"
+
+[[bin]]
+name = "export-codex-pet"
+path = "src/bin/export_codex_pet.rs"
 
 [build-dependencies]
 tauri-build = { version = "2", features = [] }
@@ -18,3 +27,5 @@ serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 base64 = "0.22"
 percent-encoding = "2.3"
+png = "0.18"
+dirs = "7"

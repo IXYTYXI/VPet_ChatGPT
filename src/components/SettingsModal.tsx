@@ -1,9 +1,17 @@
-import React, { useState } from "react";
+import React, { useEffect, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { getCurrentWindow } from "@tauri-apps/api/window";
-import { FolderPlus, Power, Trash2, Volume2, X } from "lucide-react";
+import { CheckCircle2, FolderPlus, Power, Sparkles, Trash2, Volume2, X } from "lucide-react";
+import { CodexAuthStatus, checkCodexAuthStatus } from "../ai/openaiClient";
 import { AppSettings, OpenAIVoice } from "../ai/settings";
 import { LoadedPetModel } from "../vpet/petLoader";
+
+interface ExportCompanionResult {
+  petId: string;
+  targetDir: string;
+  spritesheetPath: string;
+  sizeKb: number;
+}
 
 interface SettingsModalProps {
   open: boolean;
@@ -40,9 +48,16 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   const [tab, setTab] = useState<"ai" | "voice" | "mod">("ai");
   const [draft, setDraft] = useState<AppSettings>(settings);
   const [scanning, setScanning] = useState(false);
+  const [codexStatus, setCodexStatus] = useState<CodexAuthStatus | null>(null);
+  const [exportingPetId, setExportingPetId] = useState<string | null>(null);
+  const [exportNotice, setExportNotice] = useState<string | null>(null);
 
-  React.useEffect(() => {
-    if (open) setDraft(settings);
+  useEffect(() => {
+    if (open) {
+      setDraft(settings);
+      setExportNotice(null);
+      checkCodexAuthStatus().then(setCodexStatus);
+    }
   }, [open, settings]);
 
   if (!open) return null;
@@ -76,6 +91,29 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
     }
   };
 
+  const handleExportToCodex = async (e: React.MouseEvent, pet: LoadedPetModel) => {
+    e.stopPropagation();
+    setExportingPetId(pet.petId);
+    setExportNotice(null);
+    try {
+      const slug = pet.petId === "0000_core::vup" ? "vpet-loris" : `vpet-${pet.config.id}`;
+      const res = await invoke<ExportCompanionResult>("export_pet_to_codex", {
+        petRootAbs: pet.petRootAbs,
+        petId: slug,
+        displayName: `${pet.config.petName} (VPet)`,
+        description:
+          pet.config.intro || `${pet.config.petName} — 由 VPet-GPT 转换的桌面智能伙伴`,
+      });
+      setExportNotice(
+        `✅ 已安装至 ${res.targetDir} (${res.sizeKb} KB)！请前往 ChatGPT 桌面版「迷你界面和智能伙伴」点击右上角刷新 ↻ 即可看到并启用！`
+      );
+    } catch (err) {
+      setExportNotice(`❌ 导出失败: ${err instanceof Error ? err.message : String(err)}`);
+    } finally {
+      setExportingPetId(null);
+    }
+  };
+
   const handleSaveAndClose = () => {
     onSave(draft);
     onClose();
@@ -104,21 +142,21 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
           className={`tab-btn ${tab === "ai" ? "active" : ""}`}
           onClick={() => setTab("ai")}
         >
-          🤖 ChatGPT 与视觉
+          🤖 账号与对话
         </button>
         <button
           type="button"
           className={`tab-btn ${tab === "voice" ? "active" : ""}`}
           onClick={() => setTab("voice")}
         >
-          🎙️ OpenAI 语音
+          🎙️ 语音设置
         </button>
         <button
           type="button"
           className={`tab-btn ${tab === "mod" ? "active" : ""}`}
           onClick={() => setTab("mod")}
         >
-          🧩 形象与 Mod
+          🧩 形象与导出伙伴
         </button>
       </div>
 
@@ -126,47 +164,93 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
         {tab === "ai" && (
           <>
             <div className="field-group">
-              <label className="field-label">API Base URL（兼容 OpenAI 格式）</label>
-              <input
-                className="text-field"
-                type="text"
-                value={draft.apiBaseUrl}
-                placeholder="https://api.openai.com/v1"
-                onChange={(e) => update("apiBaseUrl", e.target.value)}
-              />
+              <label className="field-label">额度连接方式</label>
+              <div style={{ display: "flex", gap: 6 }}>
+                <button
+                  type="button"
+                  className={`btn ${draft.authMode === "codex-login" ? "primary" : ""}`}
+                  style={{ flex: 1, justifyContent: "center" }}
+                  onClick={() => update("authMode", "codex-login")}
+                >
+                  ✨ 免 Key · ChatGPT 登录额度
+                </button>
+                <button
+                  type="button"
+                  className={`btn ${draft.authMode === "api-key" ? "primary" : ""}`}
+                  style={{ flex: 1, justifyContent: "center" }}
+                  onClick={() => update("authMode", "api-key")}
+                >
+                  🔑 自定义 API Key
+                </button>
+              </div>
             </div>
 
-            <div className="field-group">
-              <label className="field-label">API Key</label>
-              <input
-                className="text-field"
-                type="password"
-                value={draft.apiKey}
-                placeholder="sk-..."
-                onChange={(e) => update("apiKey", e.target.value)}
-              />
-            </div>
+            {draft.authMode === "codex-login" ? (
+              <div
+                style={{
+                  padding: "9px 11px",
+                  borderRadius: 12,
+                  fontSize: 12,
+                  lineHeight: 1.5,
+                  background: codexStatus?.ready
+                    ? "rgba(46, 204, 113, 0.12)"
+                    : "rgba(255, 159, 67, 0.14)",
+                  border: `1px solid ${codexStatus?.ready ? "#7bed9f" : "#f6b93b"}`,
+                }}
+              >
+                <div style={{ fontWeight: 700, display: "flex", alignItems: "center", gap: 5 }}>
+                  <CheckCircle2 size={14} />
+                  {codexStatus ? codexStatus.message : "正在检测本机 ChatGPT 桌面版登录状态..."}
+                </div>
+                {codexStatus?.cliPath && (
+                  <div className="field-hint" style={{ marginTop: 3 }}>
+                    通道: {codexStatus.cliPath}
+                  </div>
+                )}
+              </div>
+            ) : (
+              <>
+                <div className="field-group">
+                  <label className="field-label">API Base URL（兼容 OpenAI 格式）</label>
+                  <input
+                    className="text-field"
+                    type="text"
+                    value={draft.apiBaseUrl}
+                    placeholder="https://api.openai.com/v1"
+                    onChange={(e) => update("apiBaseUrl", e.target.value)}
+                  />
+                </div>
 
-            <div className="field-group">
-              <label className="field-label">
-                <span>对话与多模态模型</span>
-                <span className="field-hint">需支持图片输入以使用看屏幕功能</span>
-              </label>
-              <input
-                className="text-field"
-                type="text"
-                list="vpet-chat-models"
-                value={draft.chatModel}
-                placeholder="gpt-4o-mini"
-                onChange={(e) => update("chatModel", e.target.value)}
-              />
-              <datalist id="vpet-chat-models">
-                <option value="gpt-4o-mini" />
-                <option value="gpt-4o" />
-                <option value="gpt-4.1-mini" />
-                <option value="gpt-4.1" />
-              </datalist>
-            </div>
+                <div className="field-group">
+                  <label className="field-label">API Key</label>
+                  <input
+                    className="text-field"
+                    type="password"
+                    value={draft.apiKey}
+                    placeholder="sk-..."
+                    onChange={(e) => update("apiKey", e.target.value)}
+                  />
+                </div>
+
+                <div className="field-group">
+                  <label className="field-label">对话与多模态模型</label>
+                  <input
+                    className="text-field"
+                    type="text"
+                    list="vpet-chat-models"
+                    value={draft.chatModel}
+                    placeholder="gpt-4o-mini"
+                    onChange={(e) => update("chatModel", e.target.value)}
+                  />
+                  <datalist id="vpet-chat-models">
+                    <option value="gpt-4o-mini" />
+                    <option value="gpt-4o" />
+                    <option value="gpt-4.1-mini" />
+                    <option value="gpt-4.1" />
+                  </datalist>
+                </div>
+              </>
+            )}
 
             <div className="field-group">
               <label className="field-label">角色性格与提示词</label>
@@ -191,7 +275,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
         {tab === "voice" && (
           <>
             <label className="row-inline" style={{ fontSize: 13, fontWeight: 600, cursor: "pointer" }}>
-              <span>启用桌宠回复语音播报 (OpenAI Speech)</span>
+              <span>启用桌宠回复语音播报</span>
               <input
                 type="checkbox"
                 checked={draft.ttsEnabled}
@@ -199,11 +283,13 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
               />
             </label>
 
+            <div className="field-hint" style={{ lineHeight: 1.45 }}>
+              • 未填 API Key 时：自动使用本机零延迟语音合成与系统听写（完全免费、免 Key）。
+              <br />• 填写 OpenAI API Key 后：自动升级为 OpenAI <code>{draft.ttsModel}</code> 高表现力神经语音！
+            </div>
+
             <div className="field-group">
-              <label className="field-label">
-                <span>语音合成模型 (TTS)</span>
-                <span className="field-hint">纯 OpenAI 语音模型</span>
-              </label>
+              <label className="field-label">OpenAI 语音合成模型 (可选)</label>
               <input
                 className="text-field"
                 type="text"
@@ -219,7 +305,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
             </div>
 
             <div className="field-group">
-              <label className="field-label">音色选择 (Voice)</label>
+              <label className="field-label">OpenAI 音色选择</label>
               <div className="row-inline">
                 <select
                   className="select-field"
@@ -243,22 +329,6 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                 </button>
               </div>
             </div>
-
-            <div className="field-group">
-              <label className="field-label">语音转文字模型 (STT 麦克风输入)</label>
-              <input
-                className="text-field"
-                type="text"
-                list="vpet-stt-models"
-                value={draft.sttModel}
-                onChange={(e) => update("sttModel", e.target.value)}
-              />
-              <datalist id="vpet-stt-models">
-                <option value="gpt-4o-mini-transcribe" />
-                <option value="gpt-4o-transcribe" />
-                <option value="whisper-1" />
-              </datalist>
-            </div>
           </>
         )}
 
@@ -266,7 +336,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
           <>
             <div className="field-group">
               <label className="field-label">
-                <span>桌宠显示大小</span>
+                <span>独立桌宠显示大小</span>
                 <span>{Math.round(draft.petScale * 100)}%</span>
               </label>
               <input
@@ -279,9 +349,25 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
               />
             </div>
 
+            {exportNotice && (
+              <div
+                style={{
+                  padding: "8px 10px",
+                  borderRadius: 10,
+                  fontSize: 12,
+                  lineHeight: 1.45,
+                  background: exportNotice.startsWith("✅")
+                    ? "rgba(46, 204, 113, 0.14)"
+                    : "rgba(255, 92, 119, 0.14)",
+                }}
+              >
+                {exportNotice}
+              </div>
+            )}
+
             <div className="field-group">
               <div className="field-label">
-                <span>已加载的 VPet 角色 ({loadedPets.length})</span>
+                <span>VPet 角色与 Mod ({loadedPets.length})</span>
                 <button
                   type="button"
                   className="btn"
@@ -293,7 +379,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                 </button>
               </div>
               <span className="field-hint">
-                支持选择任意含 info.lps 与 pet/ 序列帧的原版 VPet Mod 文件夹
+                可将任意 VPet Mod 一键转换成 ChatGPT 桌面版「迷你界面和智能伙伴」标准精灵图
               </span>
 
               {loadedPets.map((pet) => (
@@ -302,7 +388,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                   className={`mod-card ${draft.selectedPetId === pet.petId ? "active" : ""}`}
                   onClick={() => update("selectedPetId", pet.petId)}
                 >
-                  <div>
+                  <div style={{ minWidth: 0, flex: 1 }}>
                     <div style={{ fontWeight: 700, fontSize: 13 }}>
                       {pet.config.petName}{" "}
                       <span style={{ fontWeight: 400, fontSize: 11.5, color: "#8d7768" }}>
@@ -313,11 +399,18 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                       作者: {pet.modManifest.author} · 动画组: {pet.clips.length}
                     </div>
                   </div>
-                  <input
-                    type="radio"
-                    checked={draft.selectedPetId === pet.petId}
-                    onChange={() => update("selectedPetId", pet.petId)}
-                  />
+
+                  <button
+                    type="button"
+                    className="btn"
+                    style={{ fontSize: 11.5, padding: "4px 8px", flexShrink: 0 }}
+                    disabled={exportingPetId === pet.petId}
+                    onClick={(e) => handleExportToCodex(e, pet)}
+                    title="转换并安装到 ~/.codex/pets/，在 ChatGPT 桌面版智能伙伴中直接使用"
+                  >
+                    <Sparkles size={12} />
+                    {exportingPetId === pet.petId ? "生成中..." : "装入 ChatGPT 伙伴"}
+                  </button>
                 </div>
               ))}
             </div>

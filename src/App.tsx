@@ -140,12 +140,12 @@ export const App: React.FC = () => {
       ctrl.play({ graphType: "StartUP" });
     }
     showTransientBubble(
-      settings.apiKey
-        ? `嗨！我是${activePetModel.config.petName}～双击我聊天，右键点我打开环形菜单！`
-        : `嗨！我是${activePetModel.config.petName}～右键点我打开「设置」填入 OpenAI API Key 就能语音/看屏幕陪聊啦！`,
+      settings.authMode === "codex-login" || settings.apiKey
+        ? `嗨！我是${activePetModel.config.petName}～已接入本机 ChatGPT 登录态，双击我直接聊天，右键打开菜单！`
+        : `嗨！我是${activePetModel.config.petName}～右键打开「设置」即可配置对话或导出到 ChatGPT 智能伙伴！`,
       7000
     );
-  }, [activePetModel, settings.apiKey, showTransientBubble]);
+  }, [activePetModel, settings.authMode, settings.apiKey, showTransientBubble]);
 
   // Pixel-accurate click-through coordinator driven by Rust cursor poller
   useEffect(() => {
@@ -293,9 +293,9 @@ export const App: React.FC = () => {
       const ctrl = controllerRef.current;
       if (!activePetModel || !ctrl || isBusy) return;
 
-      if (!settings.apiKey.trim()) {
+      if (settings.authMode === "api-key" && !settings.apiKey.trim()) {
         setSettingsOpen(true);
-        showTransientBubble("还没有配置 OpenAI API Key 哦，先在设置里填一下吧！", 6000);
+        showTransientBubble("当前为 API Key 模式，请填好 Key 或切回「免 Key · ChatGPT 登录额度」！", 6000);
         return;
       }
 
@@ -422,20 +422,16 @@ export const App: React.FC = () => {
     [activePetModel, executeNamedAction, isBusy, isSleeping, mood, settings, showTransientBubble]
   );
 
-  // Voice recording toggle -> OpenAI Transcriptions -> Chat
+  // Voice recording toggle -> OpenAI Transcriptions or Native Keyless Speech -> Chat
   const handleToggleVoiceRecord = useCallback(async () => {
     if (isBusy) return;
 
-    if (!settings.apiKey.trim()) {
-      setSettingsOpen(true);
-      showTransientBubble("请先在设置中配置 OpenAI API Key 才能使用语音对讲哦！", 5500);
-      return;
-    }
+    const useKeyless = settings.authMode === "codex-login" && !settings.apiKey.trim();
 
     if (!isRecording) {
       try {
         ttsPlayerRef.current.stop();
-        await recorderRef.current.start();
+        await recorderRef.current.start(useKeyless);
         setIsRecording(true);
         setStatusHint("🎙️ 正在倾听…说完后再点一次麦克风发送");
       } catch (err) {
@@ -444,10 +440,15 @@ export const App: React.FC = () => {
       }
     } else {
       setIsRecording(false);
-      setStatusHint("📝 正在通过 OpenAI 识别语音...");
+      setStatusHint("📝 正在识别语音...");
       try {
-        const { blob, ext } = await recorderRef.current.stop();
-        const transcript = await transcribeWithOpenAI(settings, blob, ext);
+        const { blob, ext, nativeText } = await recorderRef.current.stop();
+        const transcript =
+          nativeText !== undefined
+            ? nativeText
+            : blob
+              ? await transcribeWithOpenAI(settings, blob, ext)
+              : "";
         setStatusHint(null);
         if (!transcript) {
           showTransientBubble("没有听清你说的话，可以再试一次吗？", 4500);
@@ -469,20 +470,16 @@ export const App: React.FC = () => {
 
   const handleTestVoice = useCallback(
     async (draftSettings: AppSettings) => {
-      if (!draftSettings.apiKey.trim()) {
-        showTransientBubble("请先在「ChatGPT 与视觉」页填写 API Key 后再试听语音哦！", 5000);
-        return;
-      }
       const ctrl = controllerRef.current;
       ctrl?.play({ graphType: "Say", name: "shining", holdLoop: true });
       await ttsPlayerRef.current.speak({
         settings: draftSettings,
-        text: `你好呀！我是${activePetModel?.config.petName || "萝莉斯"}，现在使用的是 OpenAI 语音模型！`,
+        text: `你好呀！我是${activePetModel?.config.petName || "萝莉斯"}，很高兴在桌面上陪伴你！`,
         directive: { mood: "Happy", sayStyle: "shining", action: "none" },
         onEnd: () => ctrl?.releaseHold(true),
       });
     },
-    [activePetModel, showTransientBubble]
+    [activePetModel]
   );
 
   if (bootLoading) {

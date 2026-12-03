@@ -1,7 +1,11 @@
+mod codex_bridge;
+mod codex_companion;
 mod mod_scanner;
 mod screen_capture;
 mod settings_store;
 
+use codex_bridge::CodexAuthStatus;
+use codex_companion::ExportCompanionResult;
 use mod_scanner::{AssetGuard, ScannedMod};
 use serde::Serialize;
 use std::fs;
@@ -131,6 +135,62 @@ async fn pick_mod_folder() -> Result<Option<String>, String> {
     tauri::async_runtime::spawn_blocking(settings_store::pick_folder_dialog)
         .await
         .map_err(|e| format!("文件夹选择异常: {e}"))?
+}
+
+#[tauri::command]
+fn check_codex_auth() -> CodexAuthStatus {
+    codex_bridge::check_status()
+}
+
+#[tauri::command]
+async fn codex_session_chat(
+    window: WebviewWindow,
+    prompt: String,
+    screenshot_data_url: Option<String>,
+) -> Result<String, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        codex_bridge::run_codex_chat(&window, &prompt, screenshot_data_url.as_deref())
+    })
+    .await
+    .map_err(|e| format!("本地会话异常: {e}"))?
+}
+
+#[tauri::command]
+async fn export_pet_to_codex(
+    pet_root_abs: String,
+    pet_id: String,
+    display_name: String,
+    description: String,
+) -> Result<ExportCompanionResult, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let slug: String = pet_id
+            .chars()
+            .map(|c| {
+                if c.is_ascii_alphanumeric() || c == '-' || c == '_' {
+                    c.to_ascii_lowercase()
+                } else {
+                    '-'
+                }
+            })
+            .collect::<String>()
+            .trim_matches('-')
+            .to_string();
+        let safe_id = if slug.is_empty() {
+            "vpet-custom".to_string()
+        } else {
+            slug
+        };
+        let target_dir = codex_companion::codex_pets_root().join(&safe_id);
+        codex_companion::export_vpet_to_codex_dir(
+            std::path::Path::new(&pet_root_abs),
+            &target_dir,
+            &safe_id,
+            &display_name,
+            &description,
+        )
+    })
+    .await
+    .map_err(|e| format!("导出智能伙伴任务异常: {e}"))?
 }
 
 fn spawn_cursor_watcher(window: WebviewWindow, click_through: Arc<AtomicBool>) {
@@ -269,6 +329,9 @@ pub fn run() {
             load_app_settings,
             save_app_settings,
             pick_mod_folder,
+            check_codex_auth,
+            codex_session_chat,
+            export_pet_to_codex,
         ])
         .run(tauri::generate_context!())
         .expect("error while running VPet-GPT application");

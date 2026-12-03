@@ -1,18 +1,58 @@
 import { PetEmotionDirective } from "./personaPrompt";
 import { AppSettings, normalizeBaseUrl } from "./settings";
 
+interface SpeechRecLike {
+  lang: string;
+  interimResults: boolean;
+  continuous: boolean;
+  onresult: ((ev: { results: ArrayLike<ArrayLike<{ transcript: string }>> }) => void) | null;
+  onerror: ((ev: { error?: string }) => void) | null;
+  onend: (() => void) | null;
+  start: () => void;
+  stop: () => void;
+}
+
 /**
- * Cross-WebView audio recorder (auto-detects audio/webm on Chromium/WebView2 vs audio/mp4 on macOS WKWebView)
+ * Cross-WebView audio & speech input:
+ * - Uses OpenAI `/v1/audio/transcriptions` when API Key is provided
+ * - Automatically falls back to native Web Speech Recognition in keyless ChatGPT login mode!
  */
 export class VoiceRecorder {
   private mediaRecorder: MediaRecorder | null = null;
   private stream: MediaStream | null = null;
   private chunks: BlobPart[] = [];
   private mimeType = "";
+  private nativeRec: SpeechRecLike | null = null;
+  private nativeTranscript = "";
+  private usingNative = false;
 
-  async start(): Promise<void> {
+  async start(useKeylessNative = false): Promise<void> {
+    const SpeechRecCtor =
+      (window as unknown as Record<string, new () => SpeechRecLike>).SpeechRecognition ||
+      (window as unknown as Record<string, new () => SpeechRecLike>).webkitSpeechRecognition;
+
+    if (useKeylessNative && SpeechRecCtor) {
+      this.usingNative = true;
+      this.nativeTranscript = "";
+      const rec = new SpeechRecCtor();
+      rec.lang = "zh-CN";
+      rec.interimResults = true;
+      rec.continuous = true;
+      rec.onresult = (ev) => {
+        let text = "";
+        for (let i = 0; i < ev.results.length; i++) {
+          text += ev.results[i][0]?.transcript || "";
+        }
+        this.nativeTranscript = text.trim();
+      };
+      this.nativeRec = rec;
+      rec.start();
+      return;
+    }
+
+    this.usingNative = false;
     if (!navigator.mediaDevices?.getUserMedia) {
-      throw new Error("当前环境不支持麦克风录音，请检查麦克风权限");
+      throw new Error("当前环境不支持麦克风录音，请检查系统麦克风权限");
     }
 
     this.stream = await navigator.mediaDevices.getUserMedia({ audio: true });
@@ -39,7 +79,27 @@ export class VoiceRecorder {
     this.mediaRecorder.start(100);
   }
 
-  async stop(): Promise<{ blob: Blob; ext: string }> {
+  isUsingNativeRecognition(): boolean {
+    return this.usingNative;
+  }
+
+  async stop(): Promise<{ blob: Blob | null; ext: string; nativeText?: string }> {
+    if (this.usingNative && this.nativeRec) {
+      const rec = this.nativeRec;
+      this.nativeRec = null;
+      await new Promise<void>((resolve) => {
+        rec.onend = () => resolve();
+        rec.onerror = () => resolve();
+        try {
+          rec.stop();
+        } catch {
+          resolve();
+        }
+        window.setTimeout(resolve, 600);
+      });
+      return { blob: null, ext: "", nativeText: this.nativeTranscript };
+    }
+
     return new Promise((resolve, reject) => {
       const recorder = this.mediaRecorder;
       if (!recorder) {
@@ -77,6 +137,14 @@ export class VoiceRecorder {
   }
 
   cancel() {
+    if (this.nativeRec) {
+      try {
+        this.nativeRec.stop();
+      } catch {
+        // Ignore
+      }
+      this.nativeRec = null;
+    }
     if (this.mediaRecorder && this.mediaRecorder.state !== "inactive") {
       try {
         this.mediaRecorder.stop();
@@ -99,19 +167,16 @@ export class VoiceRecorder {
   }
 }
 
-/**
- * OpenAI Speech-to-Text (/v1/audio/transcriptions) using gpt-4o-mini-transcribe or whisper-1
- */
 export async function transcribeWithOpenAI(
   settings: AppSettings,
   audioBlob: Blob,
   ext: string
 ): Promise<string> {
   if (!settings.apiKey.trim()) {
-    throw new Error("请先在设置中配置 OpenAI API Key");
+    throw new Error("免 API Key 模式下若浏览器不支持系统听写，可配置 API Key 启用 OpenAI Whisper/Transcribe");
   }
   if (audioBlob.size < 400) {
-    throw new Error("录音时间太短啦，请按住麦克风说话后再松开");
+    throw new Error("录音时间太短啦，请说话后再结束录音");
   }
 
   const baseUrl = normalizeBaseUrl(settings.apiBaseUrl);
@@ -137,7 +202,10 @@ export async function transcribeWithOpenAI(
 }
 
 /**
- * OpenAI Text-to-Speech (/v1/audio/speech) using gpt-4o-mini-tts / tts-1 (NO Microsoft Edge TTS)
+ * TTS Player:
+ * - Uses OpenAI `/v1/audio/speech` (gpt-4o-mini-tts / tts-1) whenever API Key is provided
+ * - Seamlessly falls back to system Web Speech Synthesis in zero-key ChatGPT login mode so
+ *   speech + mouth animation still work with zero API key!
  */
 export class OpenAITtsPlayer {
   private currentAudio: HTMLAudioElement | null = null;
@@ -147,6 +215,9 @@ export class OpenAITtsPlayer {
   stop() {
     this.abortCtrl?.abort();
     this.abortCtrl = null;
+    if (typeof window !== "undefined" && "speechSynthesis" in window) {
+      window.speechSynthesis.cancel();
+    }
     if (this.currentAudio) {
       this.currentAudio.pause();
       this.currentAudio.src = "";
@@ -168,8 +239,14 @@ export class OpenAITtsPlayer {
     this.stop();
 
     const cleanText = params.text.trim();
-    if (!cleanText || !params.settings.apiKey.trim()) {
+    if (!cleanText) {
       params.onEnd?.();
+      return;
+    }
+
+    // If no API key is configured (e.g. pure keyless ChatGPT login mode), use zero-key Web Speech Synthesis
+    if (!params.settings.apiKey.trim()) {
+      await this.speakViaSystemWebSpeech(cleanText, params.directive, params.onStart, params.onEnd);
       return;
     }
 
@@ -186,7 +263,6 @@ export class OpenAITtsPlayer {
       response_format: "mp3",
     };
 
-    // Pass expressive voice instructions when using gpt-4o-mini-tts
     if (model.includes("gpt-4o") && params.directive) {
       const toneMap: Record<string, string> = {
         shining: "Speak in a cheerful, lively, energetic desktop pet girl voice.",
@@ -209,7 +285,7 @@ export class OpenAITtsPlayer {
       });
 
       if (!resp.ok) {
-        params.onEnd?.();
+        await this.speakViaSystemWebSpeech(cleanText, params.directive, params.onStart, params.onEnd);
         return;
       }
 
@@ -246,5 +322,41 @@ export class OpenAITtsPlayer {
       this.stop();
       params.onEnd?.();
     }
+  }
+
+  private speakViaSystemWebSpeech(
+    text: string,
+    directive: PetEmotionDirective | null | undefined,
+    onStart?: () => void,
+    onEnd?: () => void
+  ): Promise<void> {
+    if (typeof window === "undefined" || !("speechSynthesis" in window)) {
+      onEnd?.();
+      return Promise.resolve();
+    }
+
+    return new Promise<void>((resolve) => {
+      const utter = new SpeechSynthesisUtterance(text.slice(0, 600));
+      utter.lang = "zh-CN";
+      utter.pitch = directive?.sayStyle === "shining" ? 1.22 : directive?.sayStyle === "shy" ? 1.15 : 1.12;
+      utter.rate = 1.05;
+
+      const voices = window.speechSynthesis.getVoices();
+      const zhVoice =
+        voices.find((v) => v.lang.toLowerCase().startsWith("zh") && v.name.includes(" Ting")) ||
+        voices.find((v) => v.lang.toLowerCase().startsWith("zh"));
+      if (zhVoice) utter.voice = zhVoice;
+
+      utter.onstart = () => onStart?.();
+      utter.onend = () => {
+        onEnd?.();
+        resolve();
+      };
+      utter.onerror = () => {
+        onEnd?.();
+        resolve();
+      };
+      window.speechSynthesis.speak(utter);
+    });
   }
 }
