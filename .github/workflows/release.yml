@@ -72,10 +72,6 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      - name: Remove macOS linker override on non-macOS runners
-        if: runner.os != 'macOS'
-        run: rm -rf src-tauri/.cargo vpet-tui/.cargo
-
       - name: Install Linux Tauri GUI dependencies
         if: matrix.platform == 'ubuntu-22.04'
         run: |
@@ -135,10 +131,6 @@ jobs:
     runs-on: ${{ matrix.platform }}
     steps:
       - uses: actions/checkout@v4
-
-      - name: Clean macOS cargo config on non-macOS runners
-        if: runner.os != 'macOS'
-        run: rm -rf vpet-tui/.cargo
 
       - uses: dtolnay/rust-toolchain@stable
         with:

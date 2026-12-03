@@ -225,6 +225,10 @@ mod imp {
         fn GetStdHandle(nStdHandle: u32) -> Handle;
         fn GetConsoleMode(hConsoleHandle: Handle, lpMode: *mut u32) -> i32;
         fn SetConsoleMode(hConsoleHandle: Handle, dwMode: u32) -> i32;
+        fn GetConsoleOutputCP() -> u32;
+        fn SetConsoleOutputCP(wCodePageID: u32) -> i32;
+        fn GetConsoleCP() -> u32;
+        fn SetConsoleCP(wCodePageID: u32) -> i32;
         fn GetConsoleScreenBufferInfo(
             hConsoleOutput: Handle,
             lpConsoleScreenBufferInfo: *mut ConsoleScreenBufferInfo,
@@ -244,12 +248,19 @@ mod imp {
         h_out: Handle,
         orig_in_mode: u32,
         orig_out_mode: u32,
+        orig_in_cp: u32,
+        orig_out_cp: u32,
         high_surrogate: Option<u16>,
     }
 
     impl RawTerminal {
         pub fn enter() -> io::Result<Self> {
             unsafe {
+                let orig_in_cp = GetConsoleCP();
+                let orig_out_cp = GetConsoleOutputCP();
+                SetConsoleCP(65001);
+                SetConsoleOutputCP(65001);
+
                 let h_in = GetStdHandle(STD_INPUT_HANDLE);
                 let h_out = GetStdHandle(STD_OUTPUT_HANDLE);
                 let mut orig_in_mode = 0u32;
@@ -269,6 +280,8 @@ mod imp {
                     h_out,
                     orig_in_mode,
                     orig_out_mode,
+                    orig_in_cp,
+                    orig_out_cp,
                     high_surrogate: None,
                 })
             }
@@ -341,6 +354,12 @@ mod imp {
             unsafe {
                 SetConsoleMode(self.h_in, self.orig_in_mode);
                 SetConsoleMode(self.h_out, self.orig_out_mode);
+                if self.orig_in_cp != 0 {
+                    SetConsoleCP(self.orig_in_cp);
+                }
+                if self.orig_out_cp != 0 {
+                    SetConsoleOutputCP(self.orig_out_cp);
+                }
             }
             let mut out = io::stdout();
             let _ = out.write_all(b"\x1b[0m\x1b[?25h\x1b[?1049l");
