@@ -44,6 +44,9 @@ export const App: React.FC = () => {
   const [settings, setSettings] = useState<AppSettings>(DEFAULT_SETTINGS);
   const [loadedPets, setLoadedPets] = useState<LoadedPetModel[]>([]);
   const [bootLoading, setBootLoading] = useState(true);
+  const [downloadingPet, setDownloadingPet] = useState(false);
+  const [downloadMessage, setDownloadMessage] = useState<string>("");
+  const [downloadError, setDownloadError] = useState<string | null>(null);
 
   const [mood, setMood] = useState<PetMood>("Nomal");
   const [bubbleText, setBubbleText] = useState<string>("");
@@ -89,26 +92,55 @@ export const App: React.FC = () => {
     }
   }, []);
 
-  const rescanMods = useCallback(async (extraPaths: string[]) => {
+  const rescanMods = useCallback(async (extraPaths: string[]): Promise<LoadedPetModel[]> => {
     try {
       const mods = await invoke<ScannedMod[]>("scan_vpet_mods", { extraPaths });
       const models = buildLoadedPets(mods);
       setLoadedPets(models);
+      return models;
     } catch (err) {
       console.error("Failed to scan VPet mods:", err);
+      return [];
     }
   }, []);
 
-  // Boot: load settings + scan built-in & custom VPet mods
+  const triggerAutoDownloadPet = useCallback(
+    async (extraPaths: string[]) => {
+      setDownloadingPet(true);
+      setDownloadError(null);
+      setDownloadMessage("⬇️ 首次启动：正在自动下载默认角色「萝莉斯」素材...");
+      invoke("set_click_through", { ignore: false }).catch(() => {});
+
+      let unlisten: (() => void) | undefined;
+      try {
+        unlisten = await listen<string>("pet-download-progress", (ev) => {
+          if (ev.payload) setDownloadMessage(ev.payload);
+        });
+        await invoke<string>("download_default_pet");
+        await rescanMods(extraPaths);
+      } catch (err) {
+        const msg = err instanceof Error ? err.message : String(err);
+        setDownloadError(msg);
+      } finally {
+        unlisten?.();
+        setDownloadingPet(false);
+      }
+    },
+    [rescanMods]
+  );
+
+  // Boot: load settings + scan built-in & custom VPet mods; auto-download if empty!
   useEffect(() => {
     let mounted = true;
     (async () => {
       const loaded = await loadSettings();
       if (!mounted) return;
       setSettings(loaded);
-      await rescanMods(loaded.customModPaths);
-      if (mounted) {
-        setBootLoading(false);
+      const models = await rescanMods(loaded.customModPaths);
+      if (!mounted) return;
+      setBootLoading(false);
+      if (models.length === 0) {
+        await triggerAutoDownloadPet(loaded.customModPaths);
       }
     })();
     return () => {
@@ -117,7 +149,7 @@ export const App: React.FC = () => {
       ttsPlayerRef.current.stop();
       recorderRef.current.cancel();
     };
-  }, [frameCache, rescanMods]);
+  }, [frameCache, rescanMods, triggerAutoDownloadPet]);
 
   // Switch active pet model when user changes character/mod
   useEffect(() => {
@@ -491,17 +523,34 @@ export const App: React.FC = () => {
       <div className="vpet-root">
         <div className="speech-area ui-interactive" data-ui-interactive="true">
           <div className="speech-bubble">
-            <div style={{ fontWeight: 700, marginBottom: 6 }}>未检测到 VPet 角色素材</div>
-            <div style={{ fontSize: 12.5, marginBottom: 8 }}>
-              请运行 <code>pnpm fetch-pet</code> 拉取默认角色，或点击下方按钮选择本地 VPet Mod 目录。
+            <div style={{ fontWeight: 700, marginBottom: 6 }}>
+              {downloadingPet ? "🌸 正在初始化默认桌宠角色" : "未检测到 VPet 角色素材"}
             </div>
-            <button
-              type="button"
-              className="btn primary"
-              onClick={() => setSettingsOpen(true)}
-            >
-              打开设置导入 Mod
-            </button>
+            <div style={{ fontSize: 12.5, marginBottom: 10, lineHeight: 1.5 }}>
+              {downloadingPet
+                ? downloadMessage || "正在联网拉取默认角色「萝莉斯」到本地数据目录，请稍候..."
+                : downloadError
+                  ? `自动下载失败：${downloadError}`
+                  : "首次运行可自动联网拉取默认角色，或直接导入本地已有的 VPet Mod 目录。"}
+            </div>
+            {!downloadingPet && (
+              <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+                <button
+                  type="button"
+                  className="btn primary"
+                  onClick={() => triggerAutoDownloadPet(settings.customModPaths)}
+                >
+                  重试自动下载角色
+                </button>
+                <button
+                  type="button"
+                  className="btn"
+                  onClick={() => setSettingsOpen(true)}
+                >
+                  手动导入本地 Mod
+                </button>
+              </div>
+            )}
           </div>
         </div>
         <SettingsModal
@@ -509,7 +558,9 @@ export const App: React.FC = () => {
           settings={settings}
           loadedPets={loadedPets}
           onSave={handleSaveSettings}
-          onRescanMods={rescanMods}
+          onRescanMods={async (paths) => {
+            await rescanMods(paths);
+          }}
           onTestVoice={handleTestVoice}
           onClose={() => setSettingsOpen(false)}
         />
@@ -606,7 +657,9 @@ export const App: React.FC = () => {
         settings={settings}
         loadedPets={loadedPets}
         onSave={handleSaveSettings}
-        onRescanMods={rescanMods}
+        onRescanMods={async (paths) => {
+          await rescanMods(paths);
+        }}
         onTestVoice={handleTestVoice}
         onClose={() => setSettingsOpen(false)}
       />

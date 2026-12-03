@@ -1,6 +1,7 @@
 mod codex_bridge;
 mod codex_companion;
 mod mod_scanner;
+mod pet_downloader;
 mod screen_capture;
 mod settings_store;
 
@@ -45,8 +46,25 @@ struct ScreenBounds {
 }
 
 #[tauri::command]
-fn scan_vpet_mods(extra_paths: Vec<String>, state: State<'_, AppState>) -> Vec<ScannedMod> {
-    mod_scanner::scan_all_mods(&extra_paths, &state.asset_guard)
+fn scan_vpet_mods(
+    app: tauri::AppHandle,
+    extra_paths: Vec<String>,
+    state: State<'_, AppState>,
+) -> Vec<ScannedMod> {
+    let app_mods = pet_downloader::app_data_mods_dir(&app);
+    mod_scanner::scan_all_mods(app_mods, &extra_paths, &state.asset_guard)
+}
+
+#[tauri::command]
+async fn download_default_pet(
+    app: tauri::AppHandle,
+    window: WebviewWindow,
+) -> Result<String, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        pet_downloader::download_and_install_default_pet(&app, &window)
+    })
+    .await
+    .map_err(|e| format!("下载任务异常: {e}"))?
 }
 
 #[tauri::command]
@@ -322,6 +340,7 @@ pub fn run() {
         })
         .invoke_handler(tauri::generate_handler![
             scan_vpet_mods,
+            download_default_pet,
             set_click_through,
             move_pet_window,
             get_screen_bounds,

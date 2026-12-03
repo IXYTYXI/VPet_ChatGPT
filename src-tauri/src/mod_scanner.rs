@@ -80,9 +80,20 @@ pub fn default_mods_dir() -> Option<PathBuf> {
     None
 }
 
-pub fn scan_all_mods(extra_paths: &[String], guard: &AssetGuard) -> Vec<ScannedMod> {
+pub fn scan_all_mods(
+    app_data_mods: Option<PathBuf>,
+    extra_paths: &[String],
+    guard: &AssetGuard,
+) -> Vec<ScannedMod> {
     let mut mod_dirs: Vec<PathBuf> = Vec::new();
     let mut roots_for_guard: Vec<PathBuf> = Vec::new();
+
+    if let Some(app_mods) = app_data_mods {
+        if app_mods.is_dir() {
+            roots_for_guard.push(app_mods.clone());
+            collect_mod_candidates(&app_mods, &mut mod_dirs);
+        }
+    }
 
     if let Some(builtin) = default_mods_dir() {
         roots_for_guard.push(builtin.clone());
@@ -101,16 +112,17 @@ pub fn scan_all_mods(extra_paths: &[String], guard: &AssetGuard) -> Vec<ScannedM
         }
     }
 
-    // Deduplicate canonical paths
-    let mut seen = std::collections::HashSet::new();
+    // Deduplicate canonical paths and mod_ids (preferring first-seen)
+    let mut seen_paths = std::collections::HashSet::new();
+    let mut seen_ids = std::collections::HashSet::new();
     let mut mods = Vec::new();
     for dir in mod_dirs {
         let key = fs::canonicalize(&dir).unwrap_or_else(|_| dir.clone());
-        if !seen.insert(key) {
+        if !seen_paths.insert(key) {
             continue;
         }
         if let Some(scanned) = scan_single_mod(&dir) {
-            if !scanned.pets.is_empty() {
+            if !scanned.pets.is_empty() && seen_ids.insert(scanned.mod_id.clone()) {
                 mods.push(scanned);
             }
         }
