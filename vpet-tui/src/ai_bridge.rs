@@ -174,7 +174,8 @@ fn codex_auth_exists() -> bool {
     let base = env::var_os("CODEX_HOME")
         .map(PathBuf::from)
         .or_else(|| home_dir().map(|h| h.join(".codex")));
-    base.map(|d| d.join("auth.json").is_file()).unwrap_or(false)
+    base.map(|d| d.join("auth.json").is_file() || d.join("config.toml").is_file())
+        .unwrap_or(false)
 }
 
 fn find_codex_bin() -> Option<PathBuf> {
@@ -211,8 +212,9 @@ fn call_codex_exec(codex_bin: &PathBuf, prompt: &str) -> Result<String, String> 
             "exec",
             "--ephemeral",
             "--skip-git-repo-check",
-            "--ignore-user-config",
             "--ignore-rules",
+            "-c",
+            "mcp_servers={}",
             "-s",
             "read-only",
             "--color",

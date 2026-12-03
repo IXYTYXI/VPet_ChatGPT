@@ -84,11 +84,17 @@ pub fn find_codex_binary() -> Option<PathBuf> {
 
 pub fn check_status() -> CodexAuthStatus {
     let cli = find_codex_binary();
-    let auth_file = codex_home_dir().join("auth.json");
+    let home = codex_home_dir();
+    let auth_file = home.join("auth.json");
+    let config_file = home.join("config.toml");
     let auth_found = auth_file
         .metadata()
-        .map(|m| m.is_file() && m.len() > 20)
-        .unwrap_or(false);
+        .map(|m| m.is_file() && m.len() > 10)
+        .unwrap_or(false)
+        || config_file
+            .metadata()
+            .map(|m| m.is_file() && m.len() > 10)
+            .unwrap_or(false);
 
     let cli_found = cli.is_some();
     let ready = cli_found && auth_found;
@@ -145,8 +151,9 @@ pub fn run_codex_chat(
         "exec",
         "--ephemeral",
         "--skip-git-repo-check",
-        "--ignore-user-config",
         "--ignore-rules",
+        "-c",
+        "mcp_servers={}",
         "-s",
         "read-only",
         "--color",
