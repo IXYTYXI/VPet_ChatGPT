@@ -1,39 +1,43 @@
 # VPet-GPT
 
-将开源桌面宠物 [LorisYounger/VPet](https://github.com/LorisYounger/VPet) 带入 **ChatGPT / Codex 桌面端生态**——提供**超轻量跨平台独立桌面宠**与**ChatGPT 官方迷你伙伴导出器**两种无缝形态：
+将开源桌面宠物 [LorisYounger/VPet](https://github.com/LorisYounger/VPet) 带入 **全平台桌面与命令行生态**——提供**三种无缝运行形态**：
 
-1. **跨平台低内存独立桌面宠（Tauri v2 + Canvas，安装包仅 ~8MB）**：
-   - 完整保留原版 VPet 353 组动画状态机（摸头、捏脸、抓起摇晃、自主漫步、逐像素透明穿透、环形快捷菜单）。
-   - **首次启动自动下载默认角色**：安装包仅 ~8MB，首次打开自动联网拉取默认角色「萝莉斯」到本地应用数据目录，也支持导入任意第三方 VPet Mod（`info.lps` + `pet/`）。
-   - **默认免 API Key**：自动检测并直接复用本机已登录的 ChatGPT / Codex 桌面端账号额度（支持多模态桌面截图看屏幕与语音互动），也支持切换自定义 OpenAI API Key。
-2. **直接装入 ChatGPT 桌面版「迷你界面和智能伙伴」（`~/.codex/pets/`）**：
-   - 内置纯 Rust 精灵图编译器，可将默认萝莉斯或任意第三方 VPet Mod 一键合成为官方标准的 `1536×1872`（8 列 × 9 行，单帧 `192×208`）透明精灵图与 `pet.json`，直接在 ChatGPT 桌面版按 `⌥Space` 唤醒。
+1. **跨平台低内存独立图形桌宠（macOS / Windows / Linux 桌面，安装包仅 ~6MB）**：
+   - 基于 Tauri v2 + Canvas，完整保留原版 VPet 353 组动画状态机（摸头、捏脸、抓起摇晃、自主漫步、逐像素透明穿透、环形快捷菜单）。
+   - 首次启动自动联网拉取默认角色「萝莉斯」到本地数据目录，默认**免 API Key 直接复用本机已登录的 ChatGPT / Codex 额度**（支持看屏幕截图与语音对讲）。
+2. **终端 / DOS 黑窗口版单文件桌宠（`vpet-tui`，仅 ~686KB 零外部依赖）**：
+   - 纯 Rust 编写，**内嵌精简萝莉斯 9 态动画精灵图**，单个可执行文件即可在 **无图形界面的远程 Linux SSH 服务器、WSL、macOS 终端、Windows CMD / PowerShell** 中直接运行！
+   - 按 `Tab` 键实时切换 4 种画风：**24-bit 真彩半块像素风 (`PIXEL`)**、**复古 DOS 16 色 (`VGA-16`)**、**黑客绿屏 CRT (`P1-GREEN`)**、**经典琥珀屏 CRT (`P3-AMBER`)**。
+   - 支持终端内直接聊天、`/cmd <命令>`（或 `!<命令>`）运行终端命令并在报错时自动由萝莉斯分析排错，也支持 `--mod <目录>` 加载任意 VPet Mod！
+3. **ChatGPT 桌面版「迷你界面和智能伙伴」导出器（`~/.codex/pets/`）**：
+   - 一键将任意 VPet Mod 角色合成为官方标准的 `1536×1872` 透明精灵图与 `pet.json`，直接在 ChatGPT 桌面版按 `⌥Space` 唤醒。
 
-## 📦 下载安装（免配置环境）
+## 📦 下载安装（GitHub Releases）
 
-直接前往 [**GitHub Releases**](https://github.com/IXYTYXI/VPet_ChatGPT/releases) 下载对应系统的超轻量安装包：
-- **macOS**：下载 `.dmg`（Apple Silicon `aarch64` 或 Intel `x64`），拖入「应用程序 (Applications)」打开即可。
-- **Windows**：下载 `-setup.exe` 或 `.msi` 安装运行即可。
+前往 [**GitHub Releases**](https://github.com/IXYTYXI/VPet_ChatGPT/releases) 下载对应平台产物：
+- **图形桌面版（GUI）**：
+  - **macOS**：`VPet-GPT_0.2.0_aarch64.dmg` / `x64.dmg`
+  - **Windows**：`VPet-GPT_0.2.0_x64-setup.exe` / `.msi`
+  - **Linux 桌面**：`VPet-GPT_0.2.0_amd64.deb` / `.AppImage`
+- **终端 / DOS / Linux 服务器版（CLI 单文件，开箱即跑）**：
+  - **Linux SSH / 服务器**：`vpet-tui-linux-x86_64`（`chmod +x vpet-tui-linux-x86_64 && ./vpet-tui-linux-x86_64`）
+  - **Windows CMD / PowerShell**：`vpet-tui-windows-x86_64.exe`
+  - **macOS 终端**：`vpet-tui-macos-arm64` / `vpet-tui-macos-x86_64`
 
-*(注：macOS 若首次打开未签名社区版应用提示无法验证开发者，可在终端执行 `xattr -cr /Applications/VPet-GPT.app` 或在「系统设置 → 隐私与安全性」中点击仍要打开。)*
-
-## 🛠️ 本地开发与构建
+## 🖥️ 终端 / DOS 版 (`vpet-tui`) 常用命令
 
 ```bash
-# 1. 安装前端依赖
-pnpm install
+# 直接在终端启动交互式像素/DOS 桌宠（开发目录可用 pnpm tui）
+./vpet-tui
 
-# 2. (可选) 提前拉取原版 VPet 默认角色素材到开发目录
-pnpm fetch-pet
+# 以复古 DOS 绿屏 CRT 字符画模式启动
+./vpet-tui --mode green
 
-# 3. 启动开发模式桌面宠物
-pnpm tauri:dev
+# 加载外部 VPet Mod 序列帧目录
+./vpet-tui --mod assets/mods/0000_core/pet/vup
 
-# 4. 一键将萝莉斯转换安装到本机 ChatGPT 桌面版「智能伙伴」 (~/.codex/pets/vpet-loris)
-pnpm export-codex-pet
-
-# 5. 编译本机 Release 安装包 (.app / .dmg / .msi / .exe)
-pnpm tauri:build
+# 单次命令行提问并输出图形卡片
+./vpet-tui --ask "帮我解释一下 Linux load average"
 ```
 
 ## 📄 开源协议与致谢

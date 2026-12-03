@@ -1,6 +1,6 @@
 [package]
 name = "vpet-gpt"
-version = "0.1.0"
+version = "0.2.0"
 description = "Cross-platform low-memory desktop pet compatible with VPet mods & ChatGPT/Codex"
 authors = ["VPet-GPT"]
 edition = "2021"

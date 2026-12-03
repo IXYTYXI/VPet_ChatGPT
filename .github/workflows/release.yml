@@ -7,9 +7,9 @@ on:
   workflow_dispatch:
     inputs:
       tag_name:
-        description: "Release tag name (e.g. v0.1.0)"
+        description: "Release tag name (e.g. v0.2.0)"
         required: false
-        default: "v0.1.0"
+        default: "v0.2.0"
 
 permissions:
   contents: write
@@ -29,7 +29,7 @@ jobs:
           if [[ "${{ github.event_name }}" == "push" ]]; then
             echo "tag=${GITHUB_REF#refs/tags/}" >> "$GITHUB_OUTPUT"
           else
-            echo "tag=${{ inputs.tag_name || 'v0.1.0' }}" >> "$GITHUB_OUTPUT"
+            echo "tag=${{ inputs.tag_name || 'v0.2.0' }}" >> "$GITHUB_OUTPUT"
           fi
 
       - name: Package default VPet 0000_core asset archive (Apache-2.0)
@@ -47,7 +47,7 @@ jobs:
           if ! gh release view "$TAG" >/dev/null 2>&1; then
             gh release create "$TAG" \
               --title "VPet-GPT $TAG" \
-              --notes "Cross-platform lightweight AI desktop pet (~8MB installer, auto-downloads default VPet character on first launch). Supports macOS (.dmg) and Windows (.msi / setup.exe), keyless ChatGPT Desktop login quota, and one-click export to ChatGPT/Codex Mini Companions."
+              --notes "Cross-platform lightweight AI desktop & terminal/DOS pet. Includes GUI installers for macOS (.dmg), Windows (.exe/.msi), Linux (.deb/.AppImage), plus single-file ~700KB vpet-tui binaries for Linux SSH servers, macOS Terminal, and Windows CMD/DOS."
           fi
           gh release upload "$TAG" vpet-default-0000_core.tar.gz --clobber
           REL_ID=$(gh api "repos/${{ github.repository }}/releases/tags/$TAG" --jq '.id')
@@ -65,14 +65,22 @@ jobs:
             args: "--target x86_64-apple-darwin"
           - platform: windows-latest
             args: ""
+          - platform: ubuntu-22.04
+            args: ""
 
     runs-on: ${{ matrix.platform }}
     steps:
       - uses: actions/checkout@v4
 
-      - name: Remove localmacOS linker override on CI if needed
+      - name: Remove macOS linker override on non-macOS runners
         if: runner.os != 'macOS'
-        run: rm -rf src-tauri/.cargo
+        run: rm -rf src-tauri/.cargo vpet-tui/.cargo
+
+      - name: Install Linux Tauri GUI dependencies
+        if: matrix.platform == 'ubuntu-22.04'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libwebkit2gtk-4.1-dev libappindicator3-dev librsvg2-dev patchelf libxdo-dev libssl-dev
 
       - uses: pnpm/action-setup@v4
         with:
@@ -100,3 +108,49 @@ jobs:
         with:
           releaseId: ${{ needs.prepare-release.outputs.release_id }}
           args: ${{ matrix.args }}
+
+  build-tui:
+    needs: prepare-release
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - platform: ubuntu-22.04
+            target: x86_64-unknown-linux-gnu
+            artifact_name: vpet-tui-linux-x86_64
+            bin_name: vpet-tui
+          - platform: macos-latest
+            target: aarch64-apple-darwin
+            artifact_name: vpet-tui-macos-arm64
+            bin_name: vpet-tui
+          - platform: macos-latest
+            target: x86_64-apple-darwin
+            artifact_name: vpet-tui-macos-x86_64
+            bin_name: vpet-tui
+          - platform: windows-latest
+            target: x86_64-pc-windows-msvc
+            artifact_name: vpet-tui-windows-x86_64.exe
+            bin_name: vpet-tui.exe
+
+    runs-on: ${{ matrix.platform }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Clean macOS cargo config on non-macOS runners
+        if: runner.os != 'macOS'
+        run: rm -rf vpet-tui/.cargo
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.target }}
+
+      - name: Build standalone single-file vpet-tui
+        run: cargo build --release --manifest-path vpet-tui/Cargo.toml --target ${{ matrix.target }}
+
+      - name: Upload vpet-tui binary to GitHub Release
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          cp "vpet-tui/target/${{ matrix.target }}/release/${{ matrix.bin_name }}" "${{ matrix.artifact_name }}"
+          gh release upload "${{ needs.prepare-release.outputs.tag_name }}" "${{ matrix.artifact_name }}" --clobber

@@ -1,0 +1,25 @@
+[package]
+name = "vpet-tui"
+version = "0.2.0"
+description = "Standalone Terminal / DOS / SSH CLI Desktop Pet compatible with VPet mods & ChatGPT/Codex"
+authors = ["VPet-GPT"]
+edition = "2021"
+
+[[bin]]
+name = "vpet-tui"
+path = "src/main.rs"
+
+[dependencies]
+png = "0.18"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+
+[target.'cfg(unix)'.dependencies]
+libc = "0.2"
+
+[profile.release]
+panic = "abort"
+codegen-units = 1
+lto = true
+opt-level = "s"
+strip = true
