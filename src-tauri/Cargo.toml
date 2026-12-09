@@ -1,7 +1,7 @@
 [package]
 name = "vpet-gpt"
-version = "0.2.0"
-description = "Cross-platform low-memory desktop pet compatible with VPet mods & ChatGPT/Codex"
+version = "0.3.0"
+description = "Cross-platform low-memory desktop & mobile pet compatible with VPet mods & ChatGPT/Codex"
 authors = ["VPet-GPT"]
 edition = "2021"
 default-run = "vpet-gpt"
@@ -18,6 +18,10 @@ path = "src/main.rs"
 name = "export-codex-pet"
 path = "src/bin/export_codex_pet.rs"
 
+[[bin]]
+name = "vpet-lan-server"
+path = "src/bin/vpet_lan_server.rs"
+
 [build-dependencies]
 tauri-build = { version = "2", features = [] }
 
@@ -28,6 +32,8 @@ serde_json = "1"
 base64 = "0.22"
 percent-encoding = "2.3"
 png = "0.18"
+
+[target.'cfg(not(any(target_os = "android", target_os = "ios")))'.dependencies]
 dirs = "7"
 
 [profile.release]

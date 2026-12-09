@@ -69,4 +69,9 @@ pub fn pick_folder_dialog() -> Result<Option<String>, String> {
         let s = String::from_utf8_lossy(&out.stdout).trim().to_string();
         return Ok(if s.is_empty() { None } else { Some(s) });
     }
+
+    #[cfg(any(target_os = "android", target_os = "ios"))]
+    {
+        Ok(None)
+    }
 }

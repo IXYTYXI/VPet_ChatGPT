@@ -227,10 +227,172 @@ body,
 .pet-canvas {
   display: block;
   cursor: grab;
+  touch-action: none;
+  -webkit-tap-highlight-color: transparent;
 }
 
 .pet-canvas.dragging {
   cursor: grabbing;
+}
+
+/* Mobile & Web Pocket Room Mode */
+.vpet-root.mobile-room {
+  pointer-events: auto;
+  background: linear-gradient(180deg, #dff0ff 0%, #fff8ef 60%, #ffe8cc 100%);
+  padding-top: max(12px, env(safe-area-inset-top));
+  padding-bottom: max(26px, env(safe-area-inset-bottom));
+  overflow: hidden;
+}
+
+.mobile-room-decor {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  overflow: hidden;
+  z-index: 1;
+}
+
+.mobile-room-sun {
+  position: absolute;
+  top: -60px;
+  right: -50px;
+  width: 220px;
+  height: 220px;
+  border-radius: 50%;
+  background: radial-gradient(circle, rgba(255, 223, 158, 0.55) 0%, rgba(255, 223, 158, 0) 70%);
+}
+
+.mobile-room-floor {
+  position: absolute;
+  left: -10%;
+  right: -10%;
+  bottom: -36px;
+  height: 150px;
+  border-radius: 50% 50% 0 0;
+  background: linear-gradient(180deg, #fde2c4 0%, #f7cfa4 100%);
+  border-top: 2px solid rgba(227, 190, 150, 0.7);
+}
+
+.mobile-pet-shadow {
+  position: absolute;
+  bottom: 18px;
+  left: 50%;
+  transform: translateX(-50%);
+  width: 140px;
+  height: 22px;
+  border-radius: 50%;
+  background: rgba(120, 84, 54, 0.16);
+  filter: blur(3px);
+  pointer-events: none;
+}
+
+.mobile-top-bar {
+  position: absolute;
+  top: max(10px, env(safe-area-inset-top));
+  left: 12px;
+  right: 12px;
+  z-index: 28;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.mobile-brand-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 12px;
+  border-radius: 999px;
+  background: rgba(255, 252, 246, 0.92);
+  border: 1.5px solid var(--vpet-border-strong);
+  color: var(--vpet-text);
+  font-size: 12.5px;
+  font-weight: 700;
+  box-shadow: 0 4px 14px rgba(76, 59, 48, 0.1);
+  backdrop-filter: blur(8px);
+}
+
+.mobile-auth-tag {
+  font-size: 11px;
+  font-weight: 600;
+  padding: 1px 7px;
+  border-radius: 999px;
+  background: rgba(77, 168, 245, 0.15);
+  color: #2377c2;
+}
+
+.mobile-top-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.mobile-icon-pill {
+  border: 1.5px solid var(--vpet-border-strong);
+  background: rgba(255, 252, 246, 0.94);
+  color: var(--vpet-text);
+  border-radius: 999px;
+  padding: 6px 11px;
+  font-size: 12px;
+  font-weight: 600;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  cursor: pointer;
+  box-shadow: 0 4px 12px rgba(76, 59, 48, 0.1);
+}
+
+.mobile-icon-pill:active {
+  transform: scale(0.96);
+}
+
+.vpet-root.mobile-room .speech-area {
+  top: calc(max(10px, env(safe-area-inset-top)) + 44px);
+  width: min(440px, calc(100% - 24px));
+}
+
+.vpet-root.mobile-room .pet-stage-wrap {
+  z-index: 10;
+  margin-bottom: 14px;
+}
+
+.vpet-root.mobile-room .pet-hover-trigger {
+  opacity: 0.92;
+  width: 34px;
+  height: 34px;
+  bottom: 14px;
+  right: 14px;
+}
+
+.vpet-root.mobile-room .settings-overlay {
+  top: max(10px, env(safe-area-inset-top));
+  bottom: max(12px, env(safe-area-inset-bottom));
+  left: 10px;
+  right: 10px;
+  max-width: 480px;
+  margin: 0 auto;
+}
+
+.attached-photo-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  background: var(--vpet-bg-panel);
+  border: 1.5px solid var(--vpet-border-strong);
+  border-radius: 999px;
+  padding: 3px 9px 3px 4px;
+  font-size: 11.5px;
+  color: var(--vpet-text);
+  box-shadow: var(--vpet-shadow);
+}
+
+.attached-photo-thumb {
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  object-fit: cover;
+  border: 1px solid var(--vpet-border-strong);
 }
 
 /* Hover mini trigger pill */

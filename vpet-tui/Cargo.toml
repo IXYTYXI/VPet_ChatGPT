@@ -1,6 +1,6 @@
 [package]
 name = "vpet-tui"
-version = "0.2.0"
+version = "0.3.0"
 description = "Standalone Terminal / DOS / SSH CLI Desktop Pet compatible with VPet mods & ChatGPT/Codex"
 authors = ["VPet-GPT"]
 edition = "2021"

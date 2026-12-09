@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
+import { Camera, MessageCircle, Settings } from "lucide-react";
 import { ChatTurn, streamChatCompletion } from "./ai/openaiClient";
 import {
   PetEmotionDirective,
@@ -8,15 +9,22 @@ import {
   buildSystemPrompt,
   parseStreamDirective,
 } from "./ai/personaPrompt";
-import { AppSettings, DEFAULT_SETTINGS, loadSettings, saveSettings } from "./ai/settings";
+import {
+  AppSettings,
+  DEFAULT_SETTINGS,
+  isMobileOrWebRoomMode,
+  loadSettings,
+  saveSettings,
+} from "./ai/settings";
 import { OpenAITtsPlayer, VoiceRecorder, transcribeWithOpenAI } from "./ai/voiceService";
 import { PetStage, PetStageHandle } from "./components/PetStage";
 import { RadialMenu } from "./components/RadialMenu";
 import { SettingsModal } from "./components/SettingsModal";
 import { SpeechBubble } from "./components/SpeechBubble";
-import { FrameBitmapCache } from "./vpet/frameCache";
+import { FrameBitmapCache, isTauriRuntime } from "./vpet/frameCache";
 import { PetGraphController } from "./vpet/graphCore";
 import { PetMood } from "./vpet/lpsParser";
+import { buildEmbeddedMobilePetModel } from "./vpet/mobileAtlasPet";
 import { LoadedPetModel, ScannedMod, buildLoadedPets } from "./vpet/petLoader";
 
 const HEAD_PAT_LINES = [
@@ -26,8 +34,8 @@ const HEAD_PAT_LINES = [
 ];
 
 const BODY_TAP_LINES = [
-  "呀！戳我干嘛呀～右键点我可以打开菜单哦！",
-  "我在呢我在呢，双击我就能直接聊天啦！",
+  "呀！戳我干嘛呀～点右下角菜单按钮可以展开更多互动哦！",
+  "我在呢我在呢，双击或点「聊天」就能直接对话啦！",
   "哼哼，再戳我就要傲娇啦！",
 ];
 
@@ -36,11 +44,17 @@ const PINCH_LINES = [
   "唔唔唔……放手啦！",
 ];
 
+const SHAKE_LINES = [
+  "呜哇哇～别摇手机啦，脑袋都要转晕啦！🌀",
+  "天旋地转啦！！快停下快停下～😵‍💫",
+];
+
 function randomItem<T>(arr: T[]): T {
   return arr[Math.floor(Math.random() * arr.length)];
 }
 
 export const App: React.FC = () => {
+  const isMobileMode = useMemo(() => isMobileOrWebRoomMode(), []);
   const [settings, setSettings] = useState<AppSettings>(DEFAULT_SETTINGS);
   const [loadedPets, setLoadedPets] = useState<LoadedPetModel[]>([]);
   const [bootLoading, setBootLoading] = useState(true);
@@ -55,6 +69,8 @@ export const App: React.FC = () => {
   const [radialOpen, setRadialOpen] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [inputFocused, setInputFocused] = useState(false);
+  const [photoTriggerTick, setPhotoTriggerTick] = useState(0);
+  const [mobileWalkX, setMobileWalkX] = useState(0);
 
   const [isBusy, setIsBusy] = useState(false);
   const [isRecording, setIsRecording] = useState(false);
@@ -92,17 +108,35 @@ export const App: React.FC = () => {
     }
   }, []);
 
-  const rescanMods = useCallback(async (extraPaths: string[]): Promise<LoadedPetModel[]> => {
-    try {
-      const mods = await invoke<ScannedMod[]>("scan_vpet_mods", { extraPaths });
-      const models = buildLoadedPets(mods);
-      setLoadedPets(models);
-      return models;
-    } catch (err) {
-      console.error("Failed to scan VPet mods:", err);
-      return [];
-    }
-  }, []);
+  const rescanMods = useCallback(
+    async (extraPaths: string[]): Promise<LoadedPetModel[]> => {
+      if (!isTauriRuntime()) {
+        const embedded = [buildEmbeddedMobilePetModel()];
+        setLoadedPets(embedded);
+        return embedded;
+      }
+      try {
+        const mods = await invoke<ScannedMod[]>("scan_vpet_mods", { extraPaths });
+        const models = buildLoadedPets(mods);
+        if (models.length === 0 && isMobileMode) {
+          const embedded = [buildEmbeddedMobilePetModel()];
+          setLoadedPets(embedded);
+          return embedded;
+        }
+        setLoadedPets(models);
+        return models;
+      } catch (err) {
+        console.error("Failed to scan VPet mods:", err);
+        if (isMobileMode) {
+          const embedded = [buildEmbeddedMobilePetModel()];
+          setLoadedPets(embedded);
+          return embedded;
+        }
+        return [];
+      }
+    },
+    [isMobileMode]
+  );
 
   const triggerAutoDownloadPet = useCallback(
     async (extraPaths: string[]) => {
@@ -139,7 +173,7 @@ export const App: React.FC = () => {
       const models = await rescanMods(loaded.customModPaths);
       if (!mounted) return;
       setBootLoading(false);
-      if (models.length === 0) {
+      if (models.length === 0 && !isMobileMode && isTauriRuntime()) {
         await triggerAutoDownloadPet(loaded.customModPaths);
       }
     })();
@@ -171,16 +205,27 @@ export const App: React.FC = () => {
     if (ctrl.hasAnyClip("StartUP")) {
       ctrl.play({ graphType: "StartUP" });
     }
-    showTransientBubble(
-      settings.authMode === "codex-login" || settings.apiKey
-        ? `嗨！我是${activePetModel.config.petName}～已接入本机 ChatGPT 登录态，双击我直接聊天，右键打开菜单！`
-        : `嗨！我是${activePetModel.config.petName}～右键打开「设置」即可配置对话或导出到 ChatGPT 智能伙伴！`,
-      7000
-    );
-  }, [activePetModel, settings.authMode, settings.apiKey, showTransientBubble]);
+    if (isMobileMode) {
+      showTransientBubble(
+        settings.authMode === "lan-bridge"
+          ? `嗨！我是口袋版${activePetModel.config.petName}～可以摸头、捏脸、拖拽举起或摇一摇手机，点上方「聊天 / 识图」随时找我玩！`
+          : `嗨！我是口袋版${activePetModel.config.petName}～点右上角「设置」可配置局域网免Key连电脑或中转站 API Key！`,
+        7000
+      );
+    } else {
+      showTransientBubble(
+        settings.authMode === "codex-login" || settings.apiKey
+          ? `嗨！我是${activePetModel.config.petName}～已接入本机 ChatGPT 登录态，双击我直接聊天，右键打开菜单！`
+          : `嗨！我是${activePetModel.config.petName}～右键打开「设置」即可配置对话或导出到 ChatGPT 智能伙伴！`,
+        7000
+      );
+    }
+  }, [activePetModel, isMobileMode, settings.authMode, settings.apiKey, showTransientBubble]);
 
-  // Pixel-accurate click-through coordinator driven by Rust cursor poller
+  // Pixel-accurate click-through coordinator driven by Rust cursor poller (Desktop Tauri only)
   useEffect(() => {
+    if (isMobileMode || !isTauriRuntime()) return;
+
     const forceInteractive =
       settingsOpen || radialOpen || chatOpen || inputFocused || isDragging || isRecording;
 
@@ -214,9 +259,45 @@ export const App: React.FC = () => {
     return () => {
       unlisten?.();
     };
-  }, [settingsOpen, radialOpen, chatOpen, inputFocused, isDragging, isRecording]);
+  }, [isMobileMode, settingsOpen, radialOpen, chatOpen, inputFocused, isDragging, isRecording]);
 
-  // Autonomous idle animations & gentle desktop stroll
+  // Phone Shake Sensor (`devicemotion`) on Mobile / PWA
+  useEffect(() => {
+    if (!isMobileMode || typeof window === "undefined") return;
+
+    let lastShakeAt = 0;
+    let lastAcc: { x: number; y: number; z: number } | null = null;
+
+    const onMotion = (ev: DeviceMotionEvent) => {
+      const acc = ev.accelerationIncludingGravity || ev.acceleration;
+      if (!acc || acc.x === null || acc.y === null || acc.z === null) return;
+
+      if (lastAcc) {
+        const delta =
+          Math.abs(acc.x - lastAcc.x) + Math.abs(acc.y - lastAcc.y) + Math.abs(acc.z - lastAcc.z);
+        const now = Date.now();
+        if (delta > 25 && now - lastShakeAt > 3200 && !isBusy) {
+          lastShakeAt = now;
+          const ctrl = controllerRef.current;
+          if (ctrl) {
+            if (ctrl.hasAnyClip("Raised_Dynamic")) {
+              ctrl.play({ graphType: "Raised_Dynamic", holdLoop: true });
+              window.setTimeout(() => ctrl.releaseHold(true), 1350);
+            } else {
+              ctrl.play({ graphType: "Touch_Body", loopCount: 2 });
+            }
+          }
+          showTransientBubble(randomItem(SHAKE_LINES), 4500);
+        }
+      }
+      lastAcc = { x: acc.x, y: acc.y, z: acc.z };
+    };
+
+    window.addEventListener("devicemotion", onMotion);
+    return () => window.removeEventListener("devicemotion", onMotion);
+  }, [isMobileMode, isBusy, showTransientBubble]);
+
+  // Autonomous idle animations & gentle desktop / mobile room stroll
   useEffect(() => {
     let walkInterval: number | null = null;
 
@@ -227,41 +308,66 @@ export const App: React.FC = () => {
 
       const roll = Math.random();
       if (settings.autoWalk && roll < 0.42 && ctrl.hasAnyClip("Move")) {
-        try {
-          const bounds = await invoke<{
-            x: number;
-            width: number;
-            winX: number;
-            winY: number;
-            winWidth: number;
-          }>("get_screen_bounds");
-
-          const minX = bounds.x + 20;
-          const maxX = bounds.x + bounds.width - bounds.winWidth - 20;
+        if (isMobileMode) {
+          const maxRoomX = Math.max(60, (window.innerWidth - 260) / 2);
           let dirLeft = Math.random() < 0.5;
-          if (bounds.winX < minX + 120) dirLeft = false;
-          if (bounds.winX > maxX - 120) dirLeft = true;
+          if (mobileWalkX < -maxRoomX + 40) dirLeft = false;
+          if (mobileWalkX > maxRoomX - 40) dirLeft = true;
 
           const walkName = dirLeft ? "walk.left" : "walk.right";
           if (ctrl.play({ graphType: "Move", name: walkName, holdLoop: true })) {
-            let curX = bounds.winX;
-            const curY = bounds.winY;
-            const stepPx = dirLeft ? -3.2 : 3.2;
+            const stepPx = dirLeft ? -2.4 : 2.4;
             let ticks = 0;
-
             walkInterval = window.setInterval(() => {
               ticks += 1;
-              curX = Math.max(minX, Math.min(maxX, curX + stepPx));
-              invoke("move_pet_window", { x: curX, y: curY }).catch(() => {});
-              if (ticks >= 48 || curX <= minX || curX >= maxX) {
-                if (walkInterval) window.clearInterval(walkInterval);
-                walkInterval = null;
-                ctrl.releaseHold(true);
-              }
+              setMobileWalkX((prev) => {
+                const next = Math.max(-maxRoomX, Math.min(maxRoomX, prev + stepPx));
+                if (ticks >= 40 || next <= -maxRoomX || next >= maxRoomX) {
+                  if (walkInterval) window.clearInterval(walkInterval);
+                  walkInterval = null;
+                  ctrl.releaseHold(true);
+                }
+                return next;
+              });
             }, 45);
           }
-        } catch {
-          // Ignore
+        } else if (isTauriRuntime()) {
+          try {
+            const bounds = await invoke<{
+              x: number;
+              width: number;
+              winX: number;
+              winY: number;
+              winWidth: number;
+            }>("get_screen_bounds");
+
+            const minX = bounds.x + 20;
+            const maxX = bounds.x + bounds.width - bounds.winWidth - 20;
+            let dirLeft = Math.random() < 0.5;
+            if (bounds.winX < minX + 120) dirLeft = false;
+            if (bounds.winX > maxX - 120) dirLeft = true;
+
+            const walkName = dirLeft ? "walk.left" : "walk.right";
+            if (ctrl.play({ graphType: "Move", name: walkName, holdLoop: true })) {
+              let curX = bounds.winX;
+              const curY = bounds.winY;
+              const stepPx = dirLeft ? -3.2 : 3.2;
+              let ticks = 0;
+
+              walkInterval = window.setInterval(() => {
+                ticks += 1;
+                curX = Math.max(minX, Math.min(maxX, curX + stepPx));
+                invoke("move_pet_window", { x: curX, y: curY }).catch(() => {});
+                if (ticks >= 48 || curX <= minX || curX >= maxX) {
+                  if (walkInterval) window.clearInterval(walkInterval);
+                  walkInterval = null;
+                  ctrl.releaseHold(true);
+                }
+              }, 45);
+            }
+          } catch {
+            // Ignore
+          }
         }
       } else if (ctrl.hasAnyClip("Idel")) {
         ctrl.play({ graphType: "Idel", loopCount: 2 });
@@ -272,7 +378,16 @@ export const App: React.FC = () => {
       window.clearInterval(timer);
       if (walkInterval) window.clearInterval(walkInterval);
     };
-  }, [settings.autoWalk, isBusy, isDragging, isSleeping, settingsOpen, radialOpen]);
+  }, [
+    isMobileMode,
+    mobileWalkX,
+    settings.autoWalk,
+    isBusy,
+    isDragging,
+    isSleeping,
+    settingsOpen,
+    radialOpen,
+  ]);
 
   const applyMood = useCallback((next: PetMood) => {
     setMood(next);
@@ -321,13 +436,18 @@ export const App: React.FC = () => {
 
   // Core AI Chat + Vision + Emotion Animation + OpenAI TTS pipeline
   const handleSendQuery = useCallback(
-    async (userText: string, includeScreen: boolean) => {
+    async (userText: string, includeScreen: boolean, customImageDataUrl?: string) => {
       const ctrl = controllerRef.current;
       if (!activePetModel || !ctrl || isBusy) return;
 
       if (settings.authMode === "api-key" && !settings.apiKey.trim()) {
         setSettingsOpen(true);
-        showTransientBubble("当前为 API Key 模式，请填好 Key 或切回「免 Key · ChatGPT 登录额度」！", 6000);
+        showTransientBubble(
+          isMobileMode
+            ? "请先填写中转站 / OpenAI API Key，或切换为「局域网连电脑 (蹭免 Key)」！"
+            : "当前为 API Key 模式，请填好 Key 或切回「免 Key · ChatGPT 登录额度」！",
+          6000
+        );
         return;
       }
 
@@ -345,16 +465,16 @@ export const App: React.FC = () => {
         ctrl.play({ graphType: "Common", name: "think", holdLoop: true });
       }
 
-      let screenshotDataUrl: string | undefined;
+      let screenshotDataUrl: string | undefined = customImageDataUrl;
       try {
-        if (includeScreen) {
+        if (!screenshotDataUrl && includeScreen && !isMobileMode && isTauriRuntime()) {
           setStatusHint("📸 正在观察你的电脑屏幕...");
           screenshotDataUrl = await invoke<string>("capture_screen", {
             hidePet: settings.hidePetOnScreenshot,
           });
         }
 
-        setStatusHint("🤔 正在思考...");
+        setStatusHint(screenshotDataUrl ? "🖼️ 正在看你的图片并思考..." : "🤔 正在思考...");
 
         const sysPrompt = buildSystemPrompt({
           petName: activePetModel.config.petName,
@@ -458,7 +578,7 @@ export const App: React.FC = () => {
   const handleToggleVoiceRecord = useCallback(async () => {
     if (isBusy) return;
 
-    const useKeyless = settings.authMode === "codex-login" && !settings.apiKey.trim();
+    const useKeyless = settings.authMode !== "api-key" || !settings.apiKey.trim();
 
     if (!isRecording) {
       try {
@@ -557,6 +677,7 @@ export const App: React.FC = () => {
           open={settingsOpen}
           settings={settings}
           loadedPets={loadedPets}
+          isMobileMode={isMobileMode}
           onSave={handleSaveSettings}
           onRescanMods={async (paths) => {
             await rescanMods(paths);
@@ -568,8 +689,69 @@ export const App: React.FC = () => {
     );
   }
 
+  // Request iOS 13+ DeviceMotion permission on first user tap if required by Safari
+  const requestIosMotionIfNeeded = () => {
+    if (!isMobileMode) return;
+    const dm = DeviceMotionEvent as unknown as {
+      requestPermission?: () => Promise<string>;
+    };
+    if (typeof dm?.requestPermission === "function") {
+      dm.requestPermission().catch(() => {});
+    }
+  };
+
   return (
-    <div className="vpet-root">
+    <div
+      className={`vpet-root ${isMobileMode ? "mobile-room" : ""}`}
+      onPointerDown={requestIosMotionIfNeeded}
+    >
+      {isMobileMode && (
+        <>
+          <div className="mobile-room-decor">
+            <div className="mobile-room-sun" />
+            <div className="mobile-room-floor" />
+          </div>
+
+          <div className="mobile-top-bar ui-interactive" data-ui-interactive="true">
+            <div className="mobile-brand-pill">
+              <span>🌸 {activePetModel.config.petName}</span>
+              <span className="mobile-auth-tag">
+                {settings.authMode === "lan-bridge" ? "🔗 局域网免Key" : "🔑 直连API"}
+              </span>
+            </div>
+            <div className="mobile-top-actions">
+              <button
+                type="button"
+                className="mobile-icon-pill"
+                onClick={() => setChatOpen((v) => !v)}
+              >
+                <MessageCircle size={14} />
+                聊天
+              </button>
+              <button
+                type="button"
+                className="mobile-icon-pill"
+                onClick={() => {
+                  setChatOpen(true);
+                  setPhotoTriggerTick((t) => t + 1);
+                }}
+              >
+                <Camera size={14} />
+                识图
+              </button>
+              <button
+                type="button"
+                className="mobile-icon-pill"
+                onClick={() => setSettingsOpen(true)}
+                aria-label="设置"
+              >
+                <Settings size={14} />
+              </button>
+            </div>
+          </div>
+        </>
+      )}
+
       <SpeechBubble
         petName={activePetModel.config.petName}
         mood={mood}
@@ -579,6 +761,8 @@ export const App: React.FC = () => {
         isBusy={isBusy}
         isRecording={isRecording}
         ttsEnabled={settings.ttsEnabled}
+        isMobileMode={isMobileMode}
+        photoTriggerTick={photoTriggerTick}
         onCloseMessage={() => {
           ttsPlayerRef.current.stop();
           controllerRef.current?.releaseHold(true);
@@ -600,9 +784,17 @@ export const App: React.FC = () => {
         autoWalk={settings.autoWalk}
         isSleeping={isSleeping}
         isRecording={isRecording}
+        isMobileMode={isMobileMode}
         mood={mood}
         onOpenChat={() => setChatOpen(true)}
-        onInspectScreen={() => handleSendQuery("", true)}
+        onInspectScreen={() => {
+          if (isMobileMode) {
+            setChatOpen(true);
+            setPhotoTriggerTick((t) => t + 1);
+          } else {
+            handleSendQuery("", true);
+          }
+        }}
         onVoiceTalk={handleToggleVoiceRecord}
         onTriggerAction={executeNamedAction}
         onChangeMood={applyMood}
@@ -619,6 +811,8 @@ export const App: React.FC = () => {
         frameCache={frameCache}
         scale={settings.petScale}
         menuOpen={radialOpen}
+        inRoomDrag={isMobileMode}
+        walkOffsetX={mobileWalkX}
         onTouchHead={() => {
           if (isSleeping) {
             executeNamedAction("sleep");
@@ -656,6 +850,7 @@ export const App: React.FC = () => {
         open={settingsOpen}
         settings={settings}
         loadedPets={loadedPets}
+        isMobileMode={isMobileMode}
         onSave={handleSaveSettings}
         onRescanMods={async (paths) => {
           await rescanMods(paths);

@@ -129,10 +129,14 @@ pub fn codex_pets_root() -> PathBuf {
             return PathBuf::from(trimmed).join("pets");
         }
     }
-    dirs::home_dir()
-        .unwrap_or_else(|| PathBuf::from("."))
-        .join(".codex")
-        .join("pets")
+    #[cfg(not(any(target_os = "android", target_os = "ios")))]
+    let base_home = dirs::home_dir().unwrap_or_else(|| PathBuf::from("."));
+    #[cfg(any(target_os = "android", target_os = "ios"))]
+    let base_home = std::env::var_os("HOME")
+        .map(PathBuf::from)
+        .unwrap_or_else(|| PathBuf::from("."));
+
+    base_home.join(".codex").join("pets")
 }
 
 pub fn export_vpet_to_codex_dir(

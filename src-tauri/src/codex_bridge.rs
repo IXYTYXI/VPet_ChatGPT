@@ -23,9 +23,19 @@ fn codex_home_dir() -> PathBuf {
             return PathBuf::from(trimmed);
         }
     }
-    dirs::home_dir()
-        .unwrap_or_else(|| PathBuf::from("."))
-        .join(".codex")
+    #[cfg(not(any(target_os = "android", target_os = "ios")))]
+    {
+        return dirs::home_dir()
+            .unwrap_or_else(|| PathBuf::from("."))
+            .join(".codex");
+    }
+    #[cfg(any(target_os = "android", target_os = "ios"))]
+    {
+        std::env::var_os("HOME")
+            .map(PathBuf::from)
+            .unwrap_or_else(|| PathBuf::from("."))
+            .join(".codex")
+    }
 }
 
 pub fn find_codex_binary() -> Option<PathBuf> {
@@ -119,7 +129,7 @@ pub fn check_status() -> CodexAuthStatus {
 }
 
 pub fn run_codex_chat(
-    window: &WebviewWindow,
+    window: Option<&WebviewWindow>,
     full_prompt: &str,
     screenshot_data_url: Option<&str>,
 ) -> Result<String, String> {
@@ -187,7 +197,9 @@ pub fn run_codex_chat(
                 // Extract agent_message text or delta events from codex --json JSONL
                 if let Some(text) = extract_codex_json_message(&val) {
                     streamed_text = text;
-                    let _ = window.emit("codex-stream-token", &streamed_text);
+                    if let Some(w) = window {
+                        let _ = w.emit("codex-stream-token", &streamed_text);
+                    }
                 }
             }
         }
@@ -207,7 +219,9 @@ pub fn run_codex_chat(
     if let Some(text) = final_from_file {
         let trimmed = text.trim().to_string();
         if !trimmed.is_empty() {
-            let _ = window.emit("codex-stream-token", &trimmed);
+            if let Some(w) = window {
+                let _ = w.emit("codex-stream-token", &trimmed);
+            }
             return Ok(trimmed);
         }
     }

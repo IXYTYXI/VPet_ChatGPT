@@ -3,6 +3,13 @@ use std::fs;
 use std::process::Command;
 
 pub fn capture_screen_jpeg_data_url() -> Result<String, String> {
+    #[cfg(any(target_os = "android", target_os = "ios"))]
+    {
+        return Err("移动端请使用聊天栏右侧的「拍照 / 选择图片」按钮上传画面哦！".to_string());
+    }
+
+    #[cfg(not(any(target_os = "android", target_os = "ios")))]
+    {
     let tmp_dir = std::env::temp_dir();
     let file_name = format!(
         "vpet_gpt_screen_{}.jpg",
@@ -92,4 +99,5 @@ pub fn capture_screen_jpeg_data_url() -> Result<String, String> {
 
     let b64 = base64::engine::general_purpose::STANDARD.encode(bytes);
     Ok(format!("data:image/jpeg;base64,{b64}"))
+    }
 }

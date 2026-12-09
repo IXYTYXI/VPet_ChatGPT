@@ -1,0 +1,10 @@
+{
+  "identifier": "mobile-default",
+  "description": "Default mobile companion permissions for iOS and Android",
+  "platforms": ["iOS", "android"],
+  "windows": ["main"],
+  "permissions": [
+    "core:default",
+    "core:event:default"
+  ]
+}

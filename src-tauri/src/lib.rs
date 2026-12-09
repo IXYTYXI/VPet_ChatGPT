@@ -1,5 +1,6 @@
 mod codex_bridge;
 mod codex_companion;
+mod mobile_gateway;
 mod mod_scanner;
 mod pet_downloader;
 mod screen_capture;
@@ -7,6 +8,7 @@ mod settings_store;
 
 use codex_bridge::CodexAuthStatus;
 use codex_companion::ExportCompanionResult;
+use mobile_gateway::{MobileGatewayController, MobileGatewayStatus};
 use mod_scanner::{AssetGuard, ScannedMod};
 use serde::Serialize;
 use std::fs;
@@ -15,13 +17,18 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 use std::time::Duration;
 use tauri::http::{header, Response, StatusCode};
-use tauri::{Emitter, Manager, PhysicalPosition, State, WebviewWindow};
+use tauri::{Manager, State, WebviewWindow};
+
+#[cfg(not(any(target_os = "android", target_os = "ios")))]
+use tauri::{Emitter, PhysicalPosition};
 
 pub struct AppState {
     pub asset_guard: AssetGuard,
     pub click_through: Arc<AtomicBool>,
+    pub mobile_gateway: MobileGatewayController,
 }
 
+#[cfg(not(any(target_os = "android", target_os = "ios")))]
 #[derive(Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
 struct CursorPayload {
@@ -68,48 +75,65 @@ async fn download_default_pet(
 }
 
 #[tauri::command]
-fn set_click_through(window: WebviewWindow, ignore: bool, state: State<'_, AppState>) -> Result<(), String> {
-    let prev = state.click_through.swap(ignore, Ordering::Relaxed);
-    if prev != ignore {
+fn set_click_through(
+    window: WebviewWindow,
+    ignore: bool,
+    state: State<'_, AppState>,
+) -> Result<(), String> {
+    let _prev = state.click_through.swap(ignore, Ordering::Relaxed);
+    #[cfg(not(any(target_os = "android", target_os = "ios")))]
+    if _prev != ignore {
         window
             .set_ignore_cursor_events(ignore)
             .map_err(|e| e.to_string())?;
     }
+    #[cfg(any(target_os = "android", target_os = "ios"))]
+    let _ = window;
     Ok(())
 }
 
 #[tauri::command]
 fn move_pet_window(window: WebviewWindow, x: f64, y: f64) -> Result<(), String> {
-    let scale = window.scale_factor().unwrap_or(1.0);
-    let phys_x = (x * scale).round() as i32;
-    let phys_y = (y * scale).round() as i32;
-    window
-        .set_position(PhysicalPosition::new(phys_x, phys_y))
-        .map_err(|e| e.to_string())
+    #[cfg(not(any(target_os = "android", target_os = "ios")))]
+    {
+        let scale = window.scale_factor().unwrap_or(1.0);
+        let phys_x = (x * scale).round() as i32;
+        let phys_y = (y * scale).round() as i32;
+        return window
+            .set_position(PhysicalPosition::new(phys_x, phys_y))
+            .map_err(|e| e.to_string());
+    }
+    #[cfg(any(target_os = "android", target_os = "ios"))]
+    {
+        let _ = (window, x, y);
+        Ok(())
+    }
 }
 
 #[tauri::command]
 fn get_screen_bounds(window: WebviewWindow) -> Result<ScreenBounds, String> {
-    let scale = window.scale_factor().unwrap_or(1.0);
-    let win_pos = window.outer_position().map_err(|e| e.to_string())?;
-    let win_size = window.inner_size().map_err(|e| e.to_string())?;
+    #[cfg(not(any(target_os = "android", target_os = "ios")))]
+    {
+        let scale = window.scale_factor().unwrap_or(1.0);
+        let win_pos = window.outer_position().map_err(|e| e.to_string())?;
+        let win_size = window.inner_size().map_err(|e| e.to_string())?;
 
-    if let Ok(Some(monitor)) = window.current_monitor() {
-        let m_pos = monitor.position();
-        let m_size = monitor.size();
-        Ok(ScreenBounds {
-            x: m_pos.x as f64 / scale,
-            y: m_pos.y as f64 / scale,
-            width: m_size.width as f64 / scale,
-            height: m_size.height as f64 / scale,
-            win_x: win_pos.x as f64 / scale,
-            win_y: win_pos.y as f64 / scale,
-            win_width: win_size.width as f64 / scale,
-            win_height: win_size.height as f64 / scale,
-            scale_factor: scale,
-        })
-    } else {
-        Ok(ScreenBounds {
+        if let Ok(Some(monitor)) = window.current_monitor() {
+            let m_pos = monitor.position();
+            let m_size = monitor.size();
+            return Ok(ScreenBounds {
+                x: m_pos.x as f64 / scale,
+                y: m_pos.y as f64 / scale,
+                width: m_size.width as f64 / scale,
+                height: m_size.height as f64 / scale,
+                win_x: win_pos.x as f64 / scale,
+                win_y: win_pos.y as f64 / scale,
+                win_width: win_size.width as f64 / scale,
+                win_height: win_size.height as f64 / scale,
+                scale_factor: scale,
+            });
+        }
+        return Ok(ScreenBounds {
             x: 0.0,
             y: 0.0,
             width: 1440.0,
@@ -119,19 +143,40 @@ fn get_screen_bounds(window: WebviewWindow) -> Result<ScreenBounds, String> {
             win_width: win_size.width as f64 / scale,
             win_height: win_size.height as f64 / scale,
             scale_factor: scale,
+        });
+    }
+    #[cfg(any(target_os = "android", target_os = "ios"))]
+    {
+        let _ = window;
+        Ok(ScreenBounds {
+            x: 0.0,
+            y: 0.0,
+            width: 390.0,
+            height: 844.0,
+            win_x: 0.0,
+            win_y: 0.0,
+            win_width: 390.0,
+            win_height: 844.0,
+            scale_factor: 2.0,
         })
     }
 }
 
 #[tauri::command]
 async fn capture_screen(window: WebviewWindow, hide_pet: bool) -> Result<String, String> {
+    #[cfg(not(any(target_os = "android", target_os = "ios")))]
     if hide_pet {
         let _ = window.hide();
         std::thread::sleep(Duration::from_millis(120));
     }
+    #[cfg(any(target_os = "android", target_os = "ios"))]
+    let _ = (&window, hide_pet);
+
     let res = tauri::async_runtime::spawn_blocking(screen_capture::capture_screen_jpeg_data_url)
         .await
         .map_err(|e| format!("截图任务异常: {e}"))?;
+
+    #[cfg(not(any(target_os = "android", target_os = "ios")))]
     if hide_pet {
         let _ = window.show();
     }
@@ -167,7 +212,7 @@ async fn codex_session_chat(
     screenshot_data_url: Option<String>,
 ) -> Result<String, String> {
     tauri::async_runtime::spawn_blocking(move || {
-        codex_bridge::run_codex_chat(&window, &prompt, screenshot_data_url.as_deref())
+        codex_bridge::run_codex_chat(Some(&window), &prompt, screenshot_data_url.as_deref())
     })
     .await
     .map_err(|e| format!("本地会话异常: {e}"))?
@@ -211,6 +256,21 @@ async fn export_pet_to_codex(
     .map_err(|e| format!("导出智能伙伴任务异常: {e}"))?
 }
 
+#[tauri::command]
+fn get_mobile_gateway_status(state: State<'_, AppState>) -> MobileGatewayStatus {
+    state.mobile_gateway.status()
+}
+
+#[tauri::command]
+fn toggle_mobile_gateway(enable: bool, state: State<'_, AppState>) -> Result<MobileGatewayStatus, String> {
+    if enable {
+        state.mobile_gateway.start(None)
+    } else {
+        Ok(state.mobile_gateway.stop())
+    }
+}
+
+#[cfg(not(any(target_os = "android", target_os = "ios")))]
 fn spawn_cursor_watcher(window: WebviewWindow, click_through: Arc<AtomicBool>) {
     std::thread::spawn(move || {
         let mut was_inside = false;
@@ -263,12 +323,14 @@ pub fn run() {
     }
     let guard_for_protocol = asset_guard.clone();
     let click_through = Arc::new(AtomicBool::new(false));
+    #[cfg(not(any(target_os = "android", target_os = "ios")))]
     let click_through_for_setup = click_through.clone();
 
     tauri::Builder::default()
         .manage(AppState {
             asset_guard,
             click_through,
+            mobile_gateway: MobileGatewayController::default(),
         })
         .register_uri_scheme_protocol("vpetasset", move |_ctx, request| {
             let raw_path = request.uri().path().trim_start_matches('/');
@@ -319,8 +381,8 @@ pub fn run() {
             }
         })
         .setup(move |app| {
+            #[cfg(not(any(target_os = "android", target_os = "ios")))]
             if let Some(window) = app.get_webview_window("main") {
-                // Position near bottom-right of primary/current monitor
                 if let (Ok(Some(monitor)), Ok(scale), Ok(win_size)) = (
                     window.current_monitor(),
                     window.scale_factor(),
@@ -330,12 +392,17 @@ pub fn run() {
                     let m_size = monitor.size();
                     let margin_right = (40.0 * scale) as i32;
                     let margin_bottom = (72.0 * scale) as i32;
-                    let target_x = m_pos.x + m_size.width as i32 - win_size.width as i32 - margin_right;
-                    let target_y = m_pos.y + m_size.height as i32 - win_size.height as i32 - margin_bottom;
-                    let _ = window.set_position(PhysicalPosition::new(target_x.max(0), target_y.max(0)));
+                    let target_x =
+                        m_pos.x + m_size.width as i32 - win_size.width as i32 - margin_right;
+                    let target_y =
+                        m_pos.y + m_size.height as i32 - win_size.height as i32 - margin_bottom;
+                    let _ = window
+                        .set_position(PhysicalPosition::new(target_x.max(0), target_y.max(0)));
                 }
                 spawn_cursor_watcher(window, click_through_for_setup.clone());
             }
+            #[cfg(any(target_os = "android", target_os = "ios"))]
+            let _ = app;
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
@@ -351,6 +418,8 @@ pub fn run() {
             check_codex_auth,
             codex_session_chat,
             export_pet_to_codex,
+            get_mobile_gateway_status,
+            toggle_mobile_gateway,
         ])
         .run(tauri::generate_context!())
         .expect("error while running VPet-GPT application");

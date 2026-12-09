@@ -1,0 +1,25 @@
+{
+  "name": "VPet-GPT 萝莉斯口袋桌宠",
+  "short_name": "VPet萝莉斯",
+  "description": "跨平台 AI 口袋桌宠 — 支持触屏摸头捏脸、拍照识图、语音互动，可直连中转站或局域网共享电脑 ChatGPT 免 Key 额度",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "portrait",
+  "background_color": "#fff8ee",
+  "theme_color": "#fff8ee",
+  "icons": [
+    {
+      "src": "./icons/icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any maskable"
+    },
+    {
+      "src": "./icons/icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any maskable"
+    }
+  ]
+}

@@ -7,9 +7,9 @@ on:
   workflow_dispatch:
     inputs:
       tag_name:
-        description: "Release tag name (e.g. v0.2.0)"
+        description: "Release tag name (e.g. v0.3.0)"
         required: false
-        default: "v0.2.0"
+        default: "v0.3.0"
 
 permissions:
   contents: write
@@ -29,7 +29,7 @@ jobs:
           if [[ "${{ github.event_name }}" == "push" ]]; then
             echo "tag=${GITHUB_REF#refs/tags/}" >> "$GITHUB_OUTPUT"
           else
-            echo "tag=${{ inputs.tag_name || 'v0.2.0' }}" >> "$GITHUB_OUTPUT"
+            echo "tag=${{ inputs.tag_name || 'v0.3.0' }}" >> "$GITHUB_OUTPUT"
           fi
 
       - name: Package default VPet 0000_core asset archive (Apache-2.0)
@@ -47,7 +47,7 @@ jobs:
           if ! gh release view "$TAG" >/dev/null 2>&1; then
             gh release create "$TAG" \
               --title "VPet-GPT $TAG" \
-              --notes "Cross-platform lightweight AI desktop & terminal/DOS pet. Includes GUI installers for macOS (.dmg), Windows (.exe/.msi), Linux (.deb/.AppImage), plus single-file ~700KB vpet-tui binaries for Linux SSH servers, macOS Terminal, and Windows CMD/DOS."
+              --notes "Cross-platform lightweight AI desktop, mobile (Android APK / iOS IPA / offline PWA), and terminal/DOS pet. Includes desktop installers for macOS (.dmg), Windows (.exe/.msi), Linux (.deb/.AppImage), signed Android (.apk), unsigned iOS (.ipa for AltStore/SideStore), and ~690KB single-file vpet-tui CLI binaries."
           fi
           gh release upload "$TAG" vpet-default-0000_core.tar.gz --clobber
           REL_ID=$(gh api "repos/${{ github.repository }}/releases/tags/$TAG" --jq '.id')
@@ -104,6 +104,144 @@ jobs:
         with:
           releaseId: ${{ needs.prepare-release.outputs.release_id }}
           args: ${{ matrix.args }}
+
+  build-android:
+    needs: prepare-release
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 10
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: "pnpm"
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: "temurin"
+          java-version: "17"
+
+      - uses: android-actions/setup-android@v3
+
+      - name: Install Android SDK & NDK for Tauri v2 Mobile
+        run: |
+          yes | sdkmanager --licenses >/dev/null || true
+          sdkmanager --install "platforms;android-34" "build-tools;34.0.0" "ndk;27.0.12077973"
+          echo "NDK_HOME=$ANDROID_HOME/ndk/27.0.12077973" >> "$GITHUB_ENV"
+          echo "ANDROID_NDK_HOME=$ANDROID_HOME/ndk/27.0.12077973" >> "$GITHUB_ENV"
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-linux-android,armv7-linux-androideabi,i686-linux-android,x86_64-linux-android
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: "./src-tauri -> target-android"
+
+      - name: Install frontend dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Initialize & Build Tauri Android APK (arm64 + universal)
+        run: |
+          pnpm tauri android init --ci
+          sed -i 's/\["usesCleartextTraffic"\] = "false"/["usesCleartextTraffic"] = "true"/g' src-tauri/gen/android/app/build.gradle.kts || true
+          pnpm tauri android build --apk true --target aarch64
+
+      - name: Sign Android APK & Upload to GitHub Release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          UNSIGNED_APK=$(find src-tauri/gen/android -name "*.apk" | head -n 1)
+          echo "Found built APK: $UNSIGNED_APK"
+          test -f "$UNSIGNED_APK"
+
+          keytool -genkeypair -v \
+            -keystore vpet-release.keystore \
+            -alias vpet \
+            -keyalg RSA \
+            -keysize 2048 \
+            -validity 10000 \
+            -storepass vpetgpt123 \
+            -keypass vpetgpt123 \
+            -dname "CN=VPetGPT, OU=Mobile, O=VPetGPT, L=Shanghai, S=SH, C=CN"
+
+          BUILD_TOOLS="$ANDROID_HOME/build-tools/34.0.0"
+          "$BUILD_TOOLS/zipalign" -v -p 4 "$UNSIGNED_APK" vpet-aligned.apk
+          FINAL_APK="VPet-GPT_android_arm64.apk"
+          "$BUILD_TOOLS/apksigner" sign \
+            --ks vpet-release.keystore \
+            --ks-pass pass:vpetgpt123 \
+            --out "$FINAL_APK" \
+            vpet-aligned.apk
+
+          ls -lh "$FINAL_APK"
+          gh release upload "${{ needs.prepare-release.outputs.tag_name }}" "$FINAL_APK" --clobber
+
+  build-ios:
+    needs: prepare-release
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 10
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: "pnpm"
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-apple-ios
+
+      - name: Ensure xcodegen is installed & install frontend dependencies
+        run: |
+          which xcodegen || brew install xcodegen
+          pnpm install --frozen-lockfile
+          pnpm build
+
+      - name: Initialize Tauri iOS project & build unsigned iOS .ipa
+        run: |
+          pnpm tauri ios init --ci
+          XCODEPROJ=$(find src-tauri/gen/apple -maxdepth 1 -name "*.xcodeproj" | head -n 1)
+          echo "Found Xcode project: $XCODEPROJ"
+          SCHEME=$(xcodebuild -list -json -project "$XCODEPROJ" | python3 -c "import sys,json; s=json.load(sys.stdin)['project']['schemes']; print([x for x in s if 'iOS' in x][0] if any('iOS' in x for x in s) else s[0])")
+          echo "Building iOS scheme: $SCHEME"
+
+          xcodebuild \
+            -project "$XCODEPROJ" \
+            -scheme "$SCHEME" \
+            -configuration Release \
+            -sdk iphoneos \
+            -derivedDataPath build-ios-derived \
+            ARCHS=arm64 \
+            ONLY_ACTIVE_ARCH=YES \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGN_IDENTITY="" \
+            AD_HOC_CODE_SIGNING_ALLOWED=YES \
+            build
+
+          APP_BUNDLE=$(find build-ios-derived/Build/Products/Release-iphoneos -maxdepth 1 -name "*.app" | head -n 1)
+          echo "Found iOS .app bundle: $APP_BUNDLE"
+          test -d "$APP_BUNDLE"
+
+          mkdir -p Payload
+          cp -R "$APP_BUNDLE" Payload/
+          zip -qry VPet-GPT_ios_unsigned.ipa Payload
+          ls -lh VPet-GPT_ios_unsigned.ipa
+
+      - name: Upload unsigned iOS IPA to GitHub Release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          gh release upload "${{ needs.prepare-release.outputs.tag_name }}" VPet-GPT_ios_unsigned.ipa --clobber
 
   build-tui:
     needs: prepare-release

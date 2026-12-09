@@ -1,7 +1,7 @@
 import React, { useEffect, useImperativeHandle, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { MoreHorizontal } from "lucide-react";
-import { FrameBitmapCache } from "../vpet/frameCache";
+import { FrameBitmapCache, isTauriRuntime } from "../vpet/frameCache";
 import { PetGraphController } from "../vpet/graphCore";
 import { RectBox } from "../vpet/lpsParser";
 
@@ -14,6 +14,8 @@ interface PetStageProps {
   frameCache: FrameBitmapCache;
   scale: number;
   menuOpen: boolean;
+  inRoomDrag?: boolean;
+  walkOffsetX?: number;
   onTouchHead: () => void;
   onTouchBody: () => void;
   onPinch: () => void;
@@ -35,6 +37,8 @@ export const PetStage = React.forwardRef<PetStageHandle, PetStageProps>(
       frameCache,
       scale,
       menuOpen,
+      inRoomDrag = false,
+      walkOffsetX = 0,
       onTouchHead,
       onTouchBody,
       onPinch,
@@ -48,6 +52,8 @@ export const PetStage = React.forwardRef<PetStageHandle, PetStageProps>(
     const hitCanvasRef = useRef<HTMLCanvasElement | null>(null);
     const hitAlphaRef = useRef<Uint8ClampedArray | null>(null);
     const [isDragging, setIsDragging] = useState(false);
+    const [roomPos, setRoomPos] = useState<{ x: number; y: number }>({ x: 0, y: 0 });
+    const [isDropping, setIsDropping] = useState(false);
 
     const logicalSize = Math.round(500 * scale);
 
@@ -207,15 +213,19 @@ export const PetStage = React.forwardRef<PetStageHandle, PetStageProps>(
       const startScreenY = e.screenY;
       const startClientX = e.clientX;
       const startClientY = e.clientY;
+      const startRoomX = roomPos.x;
+      const startRoomY = roomPos.y;
 
       let baseWinX = 0;
       let baseWinY = 0;
-      try {
-        const bounds = await invoke<{ winX: number; winY: number }>("get_screen_bounds");
-        baseWinX = bounds.winX;
-        baseWinY = bounds.winY;
-      } catch {
-        // Ignore in browser preview
+      if (!inRoomDrag && isTauriRuntime()) {
+        try {
+          const bounds = await invoke<{ winX: number; winY: number }>("get_screen_bounds");
+          baseWinX = bounds.winX;
+          baseWinY = bounds.winY;
+        } catch {
+          // Ignore in browser preview
+        }
       }
 
       let draggingNow = false;
@@ -223,11 +233,12 @@ export const PetStage = React.forwardRef<PetStageHandle, PetStageProps>(
       let inDynamic = false;
 
       const onMove = (ev: PointerEvent) => {
-        const dx = ev.screenX - startScreenX;
-        const dy = ev.screenY - startScreenY;
+        const dx = inRoomDrag ? ev.clientX - startClientX : ev.screenX - startScreenX;
+        const dy = inRoomDrag ? ev.clientY - startClientY : ev.screenY - startScreenY;
 
         if (!draggingNow && Math.hypot(dx, dy) > 7) {
           draggingNow = true;
+          setIsDropping(false);
           setIsDragging(true);
           onDragChange(true);
           if (controller.hasAnyClip("Raised_Dynamic")) {
@@ -239,10 +250,18 @@ export const PetStage = React.forwardRef<PetStageHandle, PetStageProps>(
         }
 
         if (draggingNow) {
-          invoke("move_pet_window", {
-            x: baseWinX + dx,
-            y: baseWinY + dy,
-          }).catch(() => {});
+          if (inRoomDrag) {
+            const maxX = Math.max(80, (window.innerWidth - logicalSize * 0.45) / 2);
+            const minY = -Math.max(140, window.innerHeight * 0.48);
+            const nextX = Math.max(-maxX, Math.min(maxX, startRoomX + dx));
+            const nextY = Math.max(minY, Math.min(20, startRoomY + dy));
+            setRoomPos({ x: nextX, y: nextY });
+          } else if (isTauriRuntime()) {
+            invoke("move_pet_window", {
+              x: baseWinX + dx,
+              y: baseWinY + dy,
+            }).catch(() => {});
+          }
 
           if (!inDynamic && controller.hasAnyClip("Raised_Dynamic")) {
             controller.play({ graphType: "Raised_Dynamic", holdLoop: true });
@@ -262,11 +281,16 @@ export const PetStage = React.forwardRef<PetStageHandle, PetStageProps>(
       const onUp = () => {
         window.removeEventListener("pointermove", onMove);
         window.removeEventListener("pointerup", onUp);
+        window.removeEventListener("pointercancel", onUp);
         if (staticTimer) window.clearTimeout(staticTimer);
 
         if (draggingNow) {
           setIsDragging(false);
           onDragChange(false);
+          if (inRoomDrag) {
+            setIsDropping(true);
+            setRoomPos((prev) => ({ x: prev.x, y: 0 }));
+          }
           // Play landing C_End from Raised_Static
           if (controller.hasAnyClip("Raised_Static")) {
             controller.play({ graphType: "Raised_Static", holdLoop: true });
@@ -298,17 +322,37 @@ export const PetStage = React.forwardRef<PetStageHandle, PetStageProps>(
 
       window.addEventListener("pointermove", onMove);
       window.addEventListener("pointerup", onUp);
+      window.addEventListener("pointercancel", onUp);
     };
+
+    const totalOffsetX = inRoomDrag ? roomPos.x + walkOffsetX : 0;
+    const totalOffsetY = inRoomDrag ? roomPos.y : 0;
+    const shadowScale = Math.max(0.5, 1 + totalOffsetY / 380);
 
     return (
       <div
         className="pet-stage-wrap"
-        style={{ width: logicalSize, height: logicalSize }}
+        style={{
+          width: logicalSize,
+          height: logicalSize,
+          transform: inRoomDrag
+            ? `translate3d(${totalOffsetX}px, ${totalOffsetY}px, 0)`
+            : undefined,
+          transition: inRoomDrag && isDropping ? "transform 0.34s cubic-bezier(0.22, 1.18, 0.4, 1)" : undefined,
+        }}
         onContextMenu={(e) => {
           e.preventDefault();
           onToggleMenu();
         }}
       >
+        {inRoomDrag && (
+          <div
+            className="mobile-pet-shadow"
+            style={{
+              transform: `translateX(-50%) scale(${shadowScale})`,
+            }}
+          />
+        )}
         <canvas
           ref={canvasRef}
           className={`pet-canvas ui-interactive ${isDragging ? "dragging" : ""}`}
@@ -321,10 +365,10 @@ export const PetStage = React.forwardRef<PetStageHandle, PetStageProps>(
           type="button"
           className={`pet-hover-trigger ui-interactive ${menuOpen ? "active" : ""}`}
           data-ui-interactive="true"
-          title="展开桌宠环形菜单（也可右键点击桌宠）"
+          title="展开桌宠环形菜单"
           onClick={onToggleMenu}
         >
-          <MoreHorizontal size={15} />
+          <MoreHorizontal size={16} />
         </button>
       </div>
     );

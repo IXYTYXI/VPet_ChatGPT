@@ -17,6 +17,7 @@ interface RadialMenuProps {
   autoWalk: boolean;
   isSleeping: boolean;
   isRecording: boolean;
+  isMobileMode?: boolean;
   mood: PetMood;
   onOpenChat: () => void;
   onInspectScreen: () => void;
@@ -33,6 +34,7 @@ export const RadialMenu: React.FC<RadialMenuProps> = ({
   autoWalk,
   isSleeping,
   isRecording,
+  isMobileMode = false,
   mood,
   onOpenChat,
   onInspectScreen,
@@ -47,7 +49,7 @@ export const RadialMenu: React.FC<RadialMenuProps> = ({
 
   if (!open) return null;
 
-  // Arrange 6 items cleanly in an arc around the pet
+  // Arrange items cleanly in an arc around the pet
   const items = [
     {
       label: "对话",
@@ -60,8 +62,8 @@ export const RadialMenu: React.FC<RadialMenuProps> = ({
       },
     },
     {
-      label: "看屏幕",
-      icon: <Eye size={14} />,
+      label: isMobileMode ? "拍照/识图" : "看屏幕",
+      icon: isMobileMode ? <Camera size={14} /> : <Eye size={14} />,
       x: "22%",
       y: "34%",
       onClick: () => {

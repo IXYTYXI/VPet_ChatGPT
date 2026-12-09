@@ -1,5 +1,6 @@
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
+import { isTauriRuntime } from "../vpet/frameCache";
 import { AppSettings, normalizeBaseUrl } from "./settings";
 
 export interface ChatTurn {
@@ -26,7 +27,22 @@ export interface CodexAuthStatus {
   message: string;
 }
 
+export interface LanPingStatus {
+  ok: boolean;
+  codexReady: boolean;
+  message: string;
+}
+
 export async function checkCodexAuthStatus(): Promise<CodexAuthStatus> {
+  if (!isTauriRuntime()) {
+    return {
+      cliFound: false,
+      cliPath: null,
+      authFound: false,
+      ready: false,
+      message: "手机/网页端请使用「局域网连电脑免Key」或「中转站/API Key直连」",
+    };
+  }
   try {
     return await invoke<CodexAuthStatus>("check_codex_auth");
   } catch (e) {
@@ -40,43 +56,81 @@ export async function checkCodexAuthStatus(): Promise<CodexAuthStatus> {
   }
 }
 
-export async function streamChatCompletion(params: StreamChatParams): Promise<string> {
-  if (params.settings.authMode === "codex-login") {
-    return streamViaCodexSession(params);
+export async function pingLanBridge(lanUrl: string): Promise<LanPingStatus> {
+  const clean = lanUrl.trim().replace(/\/+$/, "");
+  if (!clean) {
+    return { ok: false, codexReady: false, message: "请填写电脑局域网地址" };
   }
-  return streamViaOpenAIApi(params);
+  try {
+    const resp = await fetch(`${clean}/api/ping`, { method: "GET" });
+    if (!resp.ok) {
+      return { ok: false, codexReady: false, message: `连接返回 HTTP ${resp.status}` };
+    }
+    const data = await resp.json();
+    return {
+      ok: Boolean(data?.ok),
+      codexReady: Boolean(data?.codexReady),
+      message: data?.message || "局域网电脑网关已连通！",
+    };
+  } catch {
+    return {
+      ok: false,
+      codexReady: false,
+      message: "未连上电脑网关（请确认手机与电脑在同一 Wi-Fi 且电脑端已开启手机局域网服务）",
+    };
+  }
 }
 
-/**
- * Keyless mode: Directly reuses the user's logged-in ChatGPT / Codex Desktop subscription session
- * (~/.codex/auth.json via bundled codex-cli) with zero API key!
- */
-async function streamViaCodexSession(params: StreamChatParams): Promise<string> {
-  const { systemPrompt, history, userText, screenshotDataUrl, onToken } = params;
-
+function buildCompositePrompt(
+  systemPrompt: string,
+  history: ChatTurn[],
+  userText: string,
+  hasImage: boolean
+): string {
   const historyLines = history
     .slice(-10)
     .map((m) => `${m.role === "user" ? "用户" : "桌宠"}: ${m.content}`)
     .join("\n");
 
   const effectiveUserMsg =
-    userText ||
-    (screenshotDataUrl ? "请看看我现在的电脑屏幕画面，陪我聊聊或帮我解答上面的内容吧！" : "嗨！");
+    userText || (hasImage ? "请看看我发给你的这张图片/屏幕画面，陪我聊聊或帮我解答吧！" : "嗨！");
 
-  const compositePrompt = `${systemPrompt}
+  return `${systemPrompt}
 
 ${historyLines ? `【近期对话记录】\n${historyLines}\n` : ""}【当前用户消息】
 ${effectiveUserMsg}
 
 请直接以桌宠身份回复（不要调用任何本地命令，务必在最开头保留 [mood:...|say:...|action:...] 控制标签）：`;
+}
+
+export async function streamChatCompletion(params: StreamChatParams): Promise<string> {
+  if (params.settings.authMode === "codex-login") {
+    return streamViaCodexSession(params);
+  }
+  if (params.settings.authMode === "lan-bridge") {
+    return streamViaLanBridge(params);
+  }
+  return streamViaOpenAIApi(params);
+}
+
+async function streamViaCodexSession(params: StreamChatParams): Promise<string> {
+  const { systemPrompt, history, userText, screenshotDataUrl, onToken } = params;
+  const compositePrompt = buildCompositePrompt(
+    systemPrompt,
+    history,
+    userText,
+    Boolean(screenshotDataUrl)
+  );
 
   let unlisten: (() => void) | undefined;
   try {
-    unlisten = await listen<string>("codex-stream-token", (ev) => {
-      if (typeof ev.payload === "string" && ev.payload.length > 0) {
-        onToken(ev.payload);
-      }
-    });
+    if (isTauriRuntime()) {
+      unlisten = await listen<string>("codex-stream-token", (ev) => {
+        if (typeof ev.payload === "string" && ev.payload.length > 0) {
+          onToken(ev.payload);
+        }
+      });
+    }
 
     const reply = await invoke<string>("codex_session_chat", {
       prompt: compositePrompt,
@@ -89,10 +143,47 @@ ${effectiveUserMsg}
   }
 }
 
+/**
+ * Mobile -> PC LAN Gateway mode: shares the PC's keyless ChatGPT / Codex Desktop session over Wi-Fi!
+ */
+async function streamViaLanBridge(params: StreamChatParams): Promise<string> {
+  const { settings, systemPrompt, history, userText, screenshotDataUrl, signal, onToken } = params;
+  const base = settings.lanBridgeUrl.trim().replace(/\/+$/, "");
+  if (!base) {
+    throw new Error("请先在设置中填写电脑局域网桥接地址（如 http://192.168.1.x:14280）");
+  }
+
+  const compositePrompt = buildCompositePrompt(
+    systemPrompt,
+    history,
+    userText,
+    Boolean(screenshotDataUrl)
+  );
+
+  const resp = await fetch(`${base}/api/codex-chat`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({
+      prompt: compositePrompt,
+      screenshotDataUrl: screenshotDataUrl ?? null,
+    }),
+    signal,
+  });
+
+  const data = await resp.json().catch(() => null);
+  if (!resp.ok || !data?.ok) {
+    throw new Error(data?.error || `局域网网关请求失败 (${resp.status})`);
+  }
+
+  const reply = String(data.reply || "");
+  onToken(reply);
+  return reply;
+}
+
 async function streamViaOpenAIApi(params: StreamChatParams): Promise<string> {
   const { settings, systemPrompt, history, userText, screenshotDataUrl, signal, onToken } = params;
   if (!settings.apiKey.trim()) {
-    throw new Error("当前为 API Key 模式，请填写 API Key 或切换为「免 Key · 本机 ChatGPT 登录额度」");
+    throw new Error("请先在设置中填写中转站 / OpenAI API Key，或切换为「局域网连电脑免Key」模式");
   }
 
   const baseUrl = normalizeBaseUrl(settings.apiBaseUrl);
@@ -105,7 +196,7 @@ async function streamViaOpenAIApi(params: StreamChatParams): Promise<string> {
     ? [
         {
           type: "text",
-          text: userText || "请看看我现在的电脑屏幕，跟我聊聊或帮我解答上面的内容吧！",
+          text: userText || "请看看这张图片画面，跟我聊聊或帮我解答上面的内容吧！",
         },
         {
           type: "image_url",
