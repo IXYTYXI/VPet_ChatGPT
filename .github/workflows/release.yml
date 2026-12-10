@@ -10,6 +10,11 @@ on:
         description: "Release tag name (e.g. v0.3.0)"
         required: false
         default: "v0.3.0"
+      only_mobile:
+        description: "Only build Android APK, iOS IPA, and macOS CLI assets"
+        required: false
+        type: boolean
+        default: false
 
 permissions:
   contents: write
@@ -32,13 +37,7 @@ jobs:
             echo "tag=${{ inputs.tag_name || 'v0.3.0' }}" >> "$GITHUB_OUTPUT"
           fi
 
-      - name: Package default VPet 0000_core asset archive (Apache-2.0)
-        run: |
-          bash scripts/fetch-default-pet.sh
-          tar -czf vpet-default-0000_core.tar.gz -C assets/mods 0000_core
-          ls -lh vpet-default-0000_core.tar.gz
-
-      - name: Create or update GitHub Release & upload default pet asset
+      - name: Create or update GitHub Release & ensure default pet asset exists
         id: create_release
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -49,14 +48,23 @@ jobs:
               --title "VPet-GPT $TAG" \
               --notes "Cross-platform lightweight AI desktop, mobile (Android APK / iOS IPA / offline PWA), and terminal/DOS pet. Includes desktop installers for macOS (.dmg), Windows (.exe/.msi), Linux (.deb/.AppImage), signed Android (.apk), unsigned iOS (.ipa for AltStore/SideStore), and ~690KB single-file vpet-tui CLI binaries."
           fi
-          gh release upload "$TAG" vpet-default-0000_core.tar.gz --clobber
+
+          HAS_CORE=$(gh release view "$TAG" --json assets --jq '.assets[].name' | grep -c '^vpet-default-0000_core.tar.gz$' || true)
+          if [[ "$HAS_CORE" == "0" ]]; then
+            bash scripts/fetch-default-pet.sh
+            tar -czf vpet-default-0000_core.tar.gz -C assets/mods 0000_core
+            gh release upload "$TAG" vpet-default-0000_core.tar.gz --clobber
+          fi
+
           REL_ID=$(gh api "repos/${{ github.repository }}/releases/tags/$TAG" --jq '.id')
           echo "id=$REL_ID" >> "$GITHUB_OUTPUT"
 
   build-tauri:
     needs: prepare-release
+    if: ${{ github.event_name == 'push' || !inputs.only_mobile }}
     strategy:
       fail-fast: false
+      max-parallel: 2
       matrix:
         include:
           - platform: macos-latest
@@ -120,19 +128,22 @@ jobs:
           node-version: 22
           cache: "pnpm"
 
-      - uses: actions/setup-java@v4
+      - uses: actions/setup-java@v5
         with:
           distribution: "temurin"
           java-version: "17"
 
-      - uses: android-actions/setup-android@v3
-
-      - name: Install Android SDK & NDK for Tauri v2 Mobile
+      - name: Configure pre-installed Android SDK & NDK for Tauri v2 Mobile
         run: |
-          yes | sdkmanager --licenses >/dev/null || true
-          sdkmanager --install "platforms;android-34" "build-tools;34.0.0" "ndk;27.0.12077973"
-          echo "NDK_HOME=$ANDROID_HOME/ndk/27.0.12077973" >> "$GITHUB_ENV"
-          echo "ANDROID_NDK_HOME=$ANDROID_HOME/ndk/27.0.12077973" >> "$GITHUB_ENV"
+          SDK_ROOT="${ANDROID_HOME:-/usr/local/lib/android/sdk}"
+          SDKMANAGER=$(find "$SDK_ROOT/cmdline-tools" -name sdkmanager | sort | tail -n 1)
+          echo "Using sdkmanager: $SDKMANAGER"
+          yes | "$SDKMANAGER" --sdk_root="$SDK_ROOT" --licenses >/dev/null || true
+          "$SDKMANAGER" --sdk_root="$SDK_ROOT" --install "platforms;android-34" "build-tools;34.0.0" "ndk;27.0.12077973"
+          echo "ANDROID_HOME=$SDK_ROOT" >> "$GITHUB_ENV"
+          echo "ANDROID_SDK_ROOT=$SDK_ROOT" >> "$GITHUB_ENV"
+          echo "NDK_HOME=$SDK_ROOT/ndk/27.0.12077973" >> "$GITHUB_ENV"
+          echo "ANDROID_NDK_HOME=$SDK_ROOT/ndk/27.0.12077973" >> "$GITHUB_ENV"
 
       - uses: dtolnay/rust-toolchain@stable
         with:
@@ -145,7 +156,7 @@ jobs:
       - name: Install frontend dependencies
         run: pnpm install --frozen-lockfile
 
-      - name: Initialize & Build Tauri Android APK (arm64 + universal)
+      - name: Initialize & Build Tauri Android APK (arm64)
         run: |
           pnpm tauri android init --ci
           sed -i 's/\["usesCleartextTraffic"\] = "false"/["usesCleartextTraffic"] = "true"/g' src-tauri/gen/android/app/build.gradle.kts || true
@@ -181,7 +192,7 @@ jobs:
           ls -lh "$FINAL_APK"
           gh release upload "${{ needs.prepare-release.outputs.tag_name }}" "$FINAL_APK" --clobber
 
-  build-ios:
+  build-ios-and-macos-cli:
     needs: prepare-release
     runs-on: macos-latest
     steps:
@@ -198,9 +209,19 @@ jobs:
 
       - uses: dtolnay/rust-toolchain@stable
         with:
-          targets: aarch64-apple-ios
+          targets: aarch64-apple-ios,aarch64-apple-darwin,x86_64-apple-darwin
 
-      - name: Ensure xcodegen is installed & install frontend dependencies
+      - name: Build & upload macOS vpet-tui CLI binaries (arm64 + x86_64)
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          cargo build --release --manifest-path vpet-tui/Cargo.toml --target aarch64-apple-darwin
+          cargo build --release --manifest-path vpet-tui/Cargo.toml --target x86_64-apple-darwin
+          cp vpet-tui/target/aarch64-apple-darwin/release/vpet-tui vpet-tui-macos-arm64
+          cp vpet-tui/target/x86_64-apple-darwin/release/vpet-tui vpet-tui-macos-x86_64
+          gh release upload "${{ needs.prepare-release.outputs.tag_name }}" vpet-tui-macos-arm64 vpet-tui-macos-x86_64 --clobber
+
+      - name: Ensure xcodegen is installed & build frontend bundle
         run: |
           which xcodegen || brew install xcodegen
           pnpm install --frozen-lockfile
@@ -214,7 +235,7 @@ jobs:
           SCHEME=$(xcodebuild -list -json -project "$XCODEPROJ" | python3 -c "import sys,json; s=json.load(sys.stdin)['project']['schemes']; print([x for x in s if 'iOS' in x][0] if any('iOS' in x for x in s) else s[0])")
           echo "Building iOS scheme: $SCHEME"
 
-          xcodebuild \
+          PATH="$HOME/.cargo/bin:$PATH" xcodebuild \
             -project "$XCODEPROJ" \
             -scheme "$SCHEME" \
             -configuration Release \
@@ -245,6 +266,7 @@ jobs:
 
   build-tui:
     needs: prepare-release
+    if: ${{ github.event_name == 'push' || !inputs.only_mobile }}
     strategy:
       fail-fast: false
       matrix:
@@ -252,14 +274,6 @@ jobs:
           - platform: ubuntu-22.04
             target: x86_64-unknown-linux-gnu
             artifact_name: vpet-tui-linux-x86_64
-            bin_name: vpet-tui
-          - platform: macos-latest
-            target: aarch64-apple-darwin
-            artifact_name: vpet-tui-macos-arm64
-            bin_name: vpet-tui
-          - platform: macos-latest
-            target: x86_64-apple-darwin
-            artifact_name: vpet-tui-macos-x86_64
             bin_name: vpet-tui
           - platform: windows-latest
             target: x86_64-pc-windows-msvc
