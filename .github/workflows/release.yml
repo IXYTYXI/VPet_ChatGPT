@@ -160,7 +160,7 @@ jobs:
         run: |
           pnpm tauri android init --ci
           sed -i 's/\["usesCleartextTraffic"\] = "false"/["usesCleartextTraffic"] = "true"/g' src-tauri/gen/android/app/build.gradle.kts || true
-          pnpm tauri android build --apk true --target aarch64
+          pnpm tauri android build --apk --target aarch64 --ci
 
       - name: Sign Android APK & Upload to GitHub Release
         env:
@@ -230,32 +230,24 @@ jobs:
       - name: Initialize Tauri iOS project & build unsigned iOS .ipa
         run: |
           pnpm tauri ios init --ci
-          XCODEPROJ=$(find src-tauri/gen/apple -maxdepth 1 -name "*.xcodeproj" | head -n 1)
-          echo "Found Xcode project: $XCODEPROJ"
-          SCHEME=$(xcodebuild -list -json -project "$XCODEPROJ" | python3 -c "import sys,json; s=json.load(sys.stdin)['project']['schemes']; print([x for x in s if 'iOS' in x][0] if any('iOS' in x for x in s) else s[0])")
-          echo "Building iOS scheme: $SCHEME"
+          if ! pnpm tauri ios build --no-sign --ci; then
+            echo "Fallback to --no-sign --archive-only --ci..."
+            pnpm tauri ios build --no-sign --archive-only --ci
+          fi
 
-          PATH="$HOME/.cargo/bin:$PATH" xcodebuild \
-            -project "$XCODEPROJ" \
-            -scheme "$SCHEME" \
-            -configuration Release \
-            -sdk iphoneos \
-            -derivedDataPath build-ios-derived \
-            ARCHS=arm64 \
-            ONLY_ACTIVE_ARCH=YES \
-            CODE_SIGNING_ALLOWED=NO \
-            CODE_SIGNING_REQUIRED=NO \
-            CODE_SIGN_IDENTITY="" \
-            AD_HOC_CODE_SIGNING_ALLOWED=YES \
-            build
-
-          APP_BUNDLE=$(find build-ios-derived/Build/Products/Release-iphoneos -maxdepth 1 -name "*.app" | head -n 1)
-          echo "Found iOS .app bundle: $APP_BUNDLE"
-          test -d "$APP_BUNDLE"
-
-          mkdir -p Payload
-          cp -R "$APP_BUNDLE" Payload/
-          zip -qry VPet-GPT_ios_unsigned.ipa Payload
+          BUILT_IPA=$(find src-tauri/gen/apple -name "*.ipa" | head -n 1 || true)
+          if [[ -n "$BUILT_IPA" && -f "$BUILT_IPA" ]]; then
+            echo "Found Tauri-generated IPA: $BUILT_IPA"
+            cp "$BUILT_IPA" VPet-GPT_ios_unsigned.ipa
+          else
+            APP_BUNDLE=$(find src-tauri/gen/apple "$HOME/Library/Developer/Xcode" -name "VPet-GPT.app" -o -name "vpet-gpt.app" 2>/dev/null | head -n 1)
+            echo "Packaging .app bundle into unsigned .ipa: $APP_BUNDLE"
+            test -d "$APP_BUNDLE"
+            rm -rf Payload
+            mkdir -p Payload
+            cp -R "$APP_BUNDLE" Payload/
+            zip -qry VPet-GPT_ios_unsigned.ipa Payload
+          fi
           ls -lh VPet-GPT_ios_unsigned.ipa
 
       - name: Upload unsigned iOS IPA to GitHub Release
