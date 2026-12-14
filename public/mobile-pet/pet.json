@@ -1,7 +1,9 @@
 {
-  "id": "vpet-loris",
-  "displayName": "萝莉斯 (VPet)",
-  "description": "虚拟桌宠模拟器 (VPet) 默认角色萝莉斯 — 元气满满的桌面编程伙伴",
-  "spriteVersionNumber": 1,
+  "cellHeight": 208,
+  "cellWidth": 192,
+  "cols": 8,
+  "displayName": "萝莉斯 (VPet 口袋全动作版)",
+  "id": "vpet-loris-mobile-hd",
+  "rows": 34,
   "spritesheetPath": "spritesheet.png"
 }

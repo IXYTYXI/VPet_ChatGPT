@@ -7,10 +7,45 @@ export type TriggerAction =
   | "touch_head"
   | "touch_body"
   | "pinch"
+  | "love520"
+  | "bubbles"
   | "dance"
+  | "tennis"
   | "meow"
+  | "amusement"
+  | "look"
+  | "sit"
+  | "squat"
+  | "crawl"
+  | "climb"
   | "yawn"
+  | "boring"
+  | "hungry"
+  | "thirsty"
   | "sleep";
+
+const VALID_ACTIONS = new Set<string>([
+  "none",
+  "touch_head",
+  "touch_body",
+  "pinch",
+  "love520",
+  "bubbles",
+  "dance",
+  "tennis",
+  "meow",
+  "amusement",
+  "look",
+  "sit",
+  "squat",
+  "crawl",
+  "climb",
+  "yawn",
+  "boring",
+  "hungry",
+  "thirsty",
+  "sleep",
+]);
 
 export interface PetEmotionDirective {
   mood?: PetMood;
@@ -40,16 +75,17 @@ export function buildSystemPrompt(params: {
 
 【动作与表情控制协议（严格遵守）】
 你每次回复的**最开头**必须先输出一个方括号控制标签，格式如下（不要加代码块）：
-[mood:<happy|normal|poor|ill>|say:<self|shining|shy|serious>|action:<none|dance|meow|yawn|sleep>]
+[mood:<happy|normal|poor|ill>|say:<self|shining|shy|serious>|action:<动作名>]
 紧接着直接输出你要对用户说的话。
 
 字段含义：
 - mood：你此刻的心情（happy=开心，normal=正常，poor=傲娇生气/吐槽/委屈，ill=困倦生病）
-- say：说话时的表情姿态（shining=兴奋双眼发光，shy=害羞脸红，serious=认真讲解/看屏幕分析，self=自然聊天）
-- action：说完话后的附加小动作（平时填 none；特别庆祝/想跳舞填 dance；卖萌喵喵叫填 meow；犯困打哈欠填 yawn；用户让你去睡觉休息填 sleep）
+- say：说话时的表情姿态（shining=兴奋双眼发光，shy=害羞脸红，serious=认真讲解/看图分析，self=自然聊天）
+- action：说完话后的肢体动作，可选值：
+  none（不额外做动作）、love520（双手爱心比心）、bubbles（吹七彩泡泡）、dance（戴耳机跳舞）、tennis（打网球运动）、meow（猫爪卖萌喵喵）、amusement（开心蹦跳玩耍）、look（探头东张西望）、sit（乖巧坐下陪伴）、squat（蹲下画圈圈）、crawl（趴地爬行）、climb（攀爬）、yawn（伸懒腰打哈欠）、boring（无聊叹气）、hungry（肚子饿馋嘴）、thirsty（口渴想喝奶茶）、sleep（钻进被窝睡觉）
 
 示例：
-[mood:happy|say:shining|action:meow]哇！被你摸头好开心呀，今天写代码顺利吗？`;
+[mood:happy|say:shining|action:love520]嘿嘿，收到你的夸奖啦，给你比个大大的爱心！`;
 }
 
 export function parseStreamDirective(rawText: string): {
@@ -64,7 +100,6 @@ export function parseStreamDirective(rawText: string): {
 
   const closeIdx = trimmedStart.indexOf("]");
   if (closeIdx < 0) {
-    // Still streaming the opening tag if short
     if (trimmedStart.length < 80) {
       return { directive: null, visibleText: "", pendingTag: true };
     }
@@ -94,17 +129,8 @@ export function parseStreamDirective(rawText: string): {
         sayStyle = v;
       }
     } else if (k === "action") {
-      if (
-        v === "none" ||
-        v === "touch_head" ||
-        v === "touch_body" ||
-        v === "pinch" ||
-        v === "dance" ||
-        v === "meow" ||
-        v === "yawn" ||
-        v === "sleep"
-      ) {
-        action = v;
+      if (VALID_ACTIONS.has(v)) {
+        action = v as TriggerAction;
       }
     }
   }

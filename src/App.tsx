@@ -1,7 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
-import { Camera, MessageCircle, Settings } from "lucide-react";
+import { Camera, MessageCircle, Settings, Sparkles } from "lucide-react";
 import { ChatTurn, streamChatCompletion } from "./ai/openaiClient";
 import {
   PetEmotionDirective,
@@ -49,6 +49,26 @@ const SHAKE_LINES = [
   "天旋地转啦！！快停下快停下～😵‍💫",
 ];
 
+const ACTION_BUBBLE_LINES: Partial<Record<TriggerAction, string[]>> = {
+  touch_head: HEAD_PAT_LINES,
+  touch_body: ["转个圈圈给你看～裙摆好看吗？💃", "嘿咻！原地华丽转身！✨"],
+  pinch: PINCH_LINES,
+  love520: ["比心比心～最喜欢你啦！💖", "发射超级爱心光波——biu！💗"],
+  bubbles: ["呼——看我吹的七彩大泡泡！🫧", "戳破泡泡会有好运发生哦～🫧"],
+  dance: ["戴上耳机～跟着节奏一起摇摆！🎵", "啦啦啦～今天心情超好，跳支舞！🎶"],
+  tennis: ["看招！超级网球扣杀——嘿呀！🎾", "来打一场元气满满的网球吧！🎾"],
+  meow: ["喵呜～假装自己是一只小猫咪！🐾", "喵喵！今天有没有小鱼干奖励呀？🐱"],
+  amusement: ["好耶好耶！出来玩最开心啦～🎠", "蹦蹦跳跳，烦恼统统飞走！✨"],
+  look: ["探头探脑～看看你在偷偷干什么！👀", "左边看看，右边看看，没有偷懒吧？👀"],
+  squat: ["蹲在地上画个小圈圈……🧎‍♀️", "腿有点酸，蹲下来歇一小会儿～"],
+  crawl: ["嘿咻嘿咻～趴在地上悄悄爬过去！🐛", "开启潜行爬爬模式！🐾"],
+  climb: ["抓紧边缘～看我飞檐走壁！🧗‍♀️", "嘿咻！往上爬呀爬～"],
+  yawn: ["哈啊——伸个大懒腰，好舒服呀～🥱", "唔……稍微有点犯困了呢～🥱"],
+  boring: ["唉……好无聊呀，快陪我聊聊天嘛！😮‍💨", "发呆中……脑袋空空～"],
+  hungry: ["咕噜噜……肚子好饿呀，想吃草莓小蛋糕！🍙", "饿扁啦～快投喂我好吃的！🍰"],
+  thirsty: ["嘴巴干干的，想喝冰冰的珍珠奶茶～🧋", "咕咚咕咚～记得自己也要多喝水哦！💧"],
+};
+
 function randomItem<T>(arr: T[]): T {
   return arr[Math.floor(Math.random() * arr.length)];
 }
@@ -67,6 +87,7 @@ export const App: React.FC = () => {
   const [statusHint, setStatusHint] = useState<string | null>(null);
   const [chatOpen, setChatOpen] = useState(false);
   const [radialOpen, setRadialOpen] = useState(false);
+  const [actionDrawerOpen, setActionDrawerOpen] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [inputFocused, setInputFocused] = useState(false);
   const [photoTriggerTick, setPhotoTriggerTick] = useState(0);
@@ -76,6 +97,8 @@ export const App: React.FC = () => {
   const [isRecording, setIsRecording] = useState(false);
   const [isDragging, setIsDragging] = useState(false);
   const [isSleeping, setIsSleeping] = useState(false);
+  const [isSitting, setIsSitting] = useState(false);
+  const crawlTimerRef = useRef<number | null>(null);
 
   const historyRef = useRef<ChatTurn[]>([]);
   const bubbleTimerRef = useRef<number | null>(null);
@@ -303,20 +326,38 @@ export const App: React.FC = () => {
 
     const timer = window.setInterval(async () => {
       const ctrl = controllerRef.current;
-      if (!ctrl || isBusy || isDragging || isSleeping || settingsOpen || radialOpen) return;
+      if (
+        !ctrl ||
+        isBusy ||
+        isDragging ||
+        isSleeping ||
+        isSitting ||
+        settingsOpen ||
+        radialOpen ||
+        actionDrawerOpen
+      ) {
+        return;
+      }
       if (ctrl.getActiveInfo().graphType !== "Default") return;
 
       const roll = Math.random();
-      if (settings.autoWalk && roll < 0.42 && ctrl.hasAnyClip("Move")) {
+      if (settings.autoWalk && roll < 0.36 && ctrl.hasAnyClip("Move")) {
+        const useCrawl = Math.random() < 0.25 && ctrl.hasAnyClip("Move", "crawl.right");
         if (isMobileMode) {
           const maxRoomX = Math.max(60, (window.innerWidth - 260) / 2);
           let dirLeft = Math.random() < 0.5;
           if (mobileWalkX < -maxRoomX + 40) dirLeft = false;
           if (mobileWalkX > maxRoomX - 40) dirLeft = true;
 
-          const walkName = dirLeft ? "walk.left" : "walk.right";
-          if (ctrl.play({ graphType: "Move", name: walkName, holdLoop: true })) {
-            const stepPx = dirLeft ? -2.4 : 2.4;
+          const moveName = useCrawl
+            ? dirLeft
+              ? "crawl.left"
+              : "crawl.right"
+            : dirLeft
+              ? "walk.left"
+              : "walk.right";
+          if (ctrl.play({ graphType: "Move", name: moveName, holdLoop: true })) {
+            const stepPx = (dirLeft ? -1 : 1) * (useCrawl ? 1.6 : 2.4);
             let ticks = 0;
             walkInterval = window.setInterval(() => {
               ticks += 1;
@@ -347,11 +388,17 @@ export const App: React.FC = () => {
             if (bounds.winX < minX + 120) dirLeft = false;
             if (bounds.winX > maxX - 120) dirLeft = true;
 
-            const walkName = dirLeft ? "walk.left" : "walk.right";
-            if (ctrl.play({ graphType: "Move", name: walkName, holdLoop: true })) {
+            const moveName = useCrawl
+              ? dirLeft
+                ? "crawl.left"
+                : "crawl.right"
+              : dirLeft
+                ? "walk.left"
+                : "walk.right";
+            if (ctrl.play({ graphType: "Move", name: moveName, holdLoop: true })) {
               let curX = bounds.winX;
               const curY = bounds.winY;
-              const stepPx = dirLeft ? -3.2 : 3.2;
+              const stepPx = (dirLeft ? -1 : 1) * (useCrawl ? 2.1 : 3.2);
               let ticks = 0;
 
               walkInterval = window.setInterval(() => {
@@ -369,10 +416,26 @@ export const App: React.FC = () => {
             // Ignore
           }
         }
-      } else if (ctrl.hasAnyClip("Idel")) {
-        ctrl.play({ graphType: "Idel", loopCount: 2 });
+      } else if (roll < 0.85 && ctrl.hasAnyClip("Idel")) {
+        const idleCandidates = [
+          "bubbles",
+          "meowlook",
+          "meow",
+          "yawning",
+          "amusement",
+          "like520",
+          "squat",
+          "boring",
+        ].filter((n) => ctrl.hasAnyClip("Idel", n));
+        if (idleCandidates.length > 0) {
+          ctrl.play({ graphType: "Idel", name: randomItem(idleCandidates), loopCount: 2 });
+        } else {
+          ctrl.play({ graphType: "Idel", loopCount: 2 });
+        }
+      } else if (ctrl.hasAnyClip("Common", "music")) {
+        ctrl.play({ graphType: "Common", name: "music", loopCount: 2 });
       }
-    }, 16000);
+    }, 14000);
 
     return () => {
       window.clearInterval(timer);
@@ -385,8 +448,10 @@ export const App: React.FC = () => {
     isBusy,
     isDragging,
     isSleeping,
+    isSitting,
     settingsOpen,
     radialOpen,
+    actionDrawerOpen,
   ]);
 
   const applyMood = useCallback((next: PetMood) => {
@@ -395,43 +460,119 @@ export const App: React.FC = () => {
   }, []);
 
   const executeNamedAction = useCallback(
-    (action: TriggerAction) => {
+    (action: TriggerAction, fromUserClick = false) => {
       const ctrl = controllerRef.current;
       if (!ctrl || action === "none") return;
 
+      if (crawlTimerRef.current) {
+        window.clearInterval(crawlTimerRef.current);
+        crawlTimerRef.current = null;
+      }
+
       if (action === "sleep") {
+        setIsSitting(false);
         if (isSleeping) {
           setIsSleeping(false);
           ctrl.releaseHold(true);
-          showTransientBubble("呼啊～睡得好香，满血复活！", 4000);
+          showTransientBubble("呼啊～睡得好香，满血复活！☀️", 4000);
         } else if (ctrl.play({ graphType: "Sleep", holdLoop: true })) {
           setIsSleeping(true);
-          showTransientBubble("晚安啦，需要我的时候点一下叫醒我哦～💤", 5000);
+          showTransientBubble("钻进小被窝晚安啦，需要我时点一下叫醒我哦～💤", 5000);
         }
         return;
       }
 
-      if (isSleeping) {
+      if (action === "sit") {
         setIsSleeping(false);
+        if (isSitting) {
+          setIsSitting(false);
+          ctrl.releaseHold(true);
+          showTransientBubble("站起来活动一下筋骨啦！✨", 3800);
+        } else if (
+          ctrl.play({ graphType: "StateONE", holdLoop: true }) ||
+          ctrl.play({ graphType: "StateTWO", holdLoop: true })
+        ) {
+          setIsSitting(true);
+          showTransientBubble("搬个小板凳乖巧坐好，静静陪着你～🪑", 4500);
+        }
+        return;
       }
 
+      if (isSleeping) setIsSleeping(false);
+      if (isSitting) setIsSitting(false);
+
       if (action === "touch_head") {
-        ctrl.play({ graphType: "Touch_Head", loopCount: 1 });
+        ctrl.play({ graphType: "Touch_Head", loopCount: 2 });
       } else if (action === "touch_body") {
-        ctrl.play({ graphType: "Touch_Body", loopCount: 1 });
+        ctrl.play({ graphType: "Touch_Body", loopCount: 2 });
       } else if (action === "pinch") {
-        ctrl.play({ graphType: "Common", name: "pinch", loopCount: 2 });
+        if (!ctrl.play({ graphType: "Common", name: "pinch", loopCount: 2 })) {
+          ctrl.play({ graphType: "Touch_Body", loopCount: 2 });
+        }
+      } else if (action === "love520") {
+        if (!ctrl.play({ graphType: "Idel", name: "like520", loopCount: 2 })) {
+          ctrl.play({ graphType: "Touch_Head", loopCount: 2 });
+        }
+      } else if (action === "bubbles") {
+        ctrl.play({ graphType: "Idel", name: "bubbles", loopCount: 2 });
       } else if (action === "dance") {
-        if (!ctrl.play({ graphType: "Common", name: "music", loopCount: 2 })) {
+        if (!ctrl.play({ graphType: "Common", name: "music", loopCount: 3 })) {
           ctrl.play({ graphType: "Idel", loopCount: 2 });
         }
+      } else if (action === "tennis") {
+        ctrl.play({ graphType: "Idel", name: "tennis", loopCount: 2 });
       } else if (action === "meow") {
-        ctrl.play({ graphType: "Idel", name: "meow", loopCount: 1 });
+        ctrl.play({ graphType: "Idel", name: "meow", loopCount: 2 });
+      } else if (action === "amusement") {
+        ctrl.play({ graphType: "Idel", name: "amusement", loopCount: 2 });
+      } else if (action === "look") {
+        if (!ctrl.play({ graphType: "Idel", name: "meowlook", loopCount: 2 })) {
+          ctrl.play({ graphType: "Idel", name: "aside", loopCount: 2 });
+        }
+      } else if (action === "squat") {
+        ctrl.play({ graphType: "Idel", name: "squat", loopCount: 2 });
+      } else if (action === "crawl") {
+        const maxRoomX = typeof window !== "undefined" ? Math.max(60, (window.innerWidth - 260) / 2) : 100;
+        const dirLeft = isMobileMode ? mobileWalkX > 20 : Math.random() < 0.5;
+        const crawlName = dirLeft ? "crawl.left" : "crawl.right";
+        if (ctrl.play({ graphType: "Move", name: crawlName, holdLoop: true })) {
+          let ticks = 0;
+          crawlTimerRef.current = window.setInterval(() => {
+            ticks += 1;
+            if (isMobileMode) {
+              setMobileWalkX((prev) =>
+                Math.max(-maxRoomX, Math.min(maxRoomX, prev + (dirLeft ? -1.8 : 1.8)))
+              );
+            }
+            if (ticks >= 32) {
+              if (crawlTimerRef.current) window.clearInterval(crawlTimerRef.current);
+              crawlTimerRef.current = null;
+              ctrl.releaseHold(true);
+            }
+          }, 50);
+        }
+      } else if (action === "climb") {
+        if (!ctrl.play({ graphType: "Move", name: "climb.left", loopCount: 3 })) {
+          ctrl.play({ graphType: "Move", name: "fall.right", loopCount: 2 });
+        }
       } else if (action === "yawn") {
         ctrl.play({ graphType: "Idel", name: "yawning", loopCount: 1 });
+      } else if (action === "boring") {
+        ctrl.play({ graphType: "Idel", name: "boring", loopCount: 2 });
+      } else if (action === "hungry") {
+        ctrl.play({ graphType: "Switch_Hunger", loopCount: 2 });
+      } else if (action === "thirsty") {
+        ctrl.play({ graphType: "Switch_Thirsty", loopCount: 2 });
+      }
+
+      if (fromUserClick && !isBusy) {
+        const lines = ACTION_BUBBLE_LINES[action];
+        if (lines && lines.length > 0) {
+          showTransientBubble(randomItem(lines), 4200);
+        }
       }
     },
-    [isSleeping, showTransientBubble]
+    [isBusy, isMobileMode, isSitting, isSleeping, mobileWalkX, showTransientBubble]
   );
 
   // Core AI Chat + Vision + Emotion Animation + OpenAI TTS pipeline
@@ -723,6 +864,17 @@ export const App: React.FC = () => {
               <button
                 type="button"
                 className="mobile-icon-pill"
+                onClick={() => {
+                  setRadialOpen(false);
+                  setActionDrawerOpen((v) => !v);
+                }}
+              >
+                <Sparkles size={14} />
+                动作
+              </button>
+              <button
+                type="button"
+                className="mobile-icon-pill"
                 onClick={() => setChatOpen((v) => !v)}
               >
                 <MessageCircle size={14} />
@@ -781,8 +933,10 @@ export const App: React.FC = () => {
 
       <RadialMenu
         open={radialOpen}
+        drawerOnlyOpen={actionDrawerOpen}
         autoWalk={settings.autoWalk}
         isSleeping={isSleeping}
+        isSitting={isSitting}
         isRecording={isRecording}
         isMobileMode={isMobileMode}
         mood={mood}
@@ -802,7 +956,11 @@ export const App: React.FC = () => {
           handleSaveSettings({ ...settings, autoWalk: !settings.autoWalk });
         }}
         onOpenSettings={() => setSettingsOpen(true)}
-        onClose={() => setRadialOpen(false)}
+        onClose={() => {
+          setRadialOpen(false);
+          setActionDrawerOpen(false);
+        }}
+        onCloseDrawerOnly={() => setActionDrawerOpen(false)}
       />
 
       <PetStage

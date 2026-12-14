@@ -252,8 +252,11 @@ export class PetGraphController {
         this.setClip(endClip, "C_End");
         return;
       }
-    } else if (this.activePhase === "Single" && this.holdLoop) {
-      // E.g. Raised_Dynamic single loop while dragging
+    } else if (this.activePhase === "Single" && (this.holdLoop || this.remainingLoops > 0)) {
+      if (!this.holdLoop) {
+        this.remainingLoops -= 1;
+      }
+      // E.g. Raised_Dynamic or Single action clips with loopCount > 1
       const again =
         this.selectClip(this.activeType, this.activeName, ["Single"]) ?? this.activeClip;
       this.setClip(again, "Single");

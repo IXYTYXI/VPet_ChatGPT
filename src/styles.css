@@ -464,20 +464,29 @@ body,
 
 .action-drawer {
   position: absolute;
-  bottom: 48px;
+  bottom: 44px;
   left: 50%;
   transform: translateX(-50%);
   background: var(--vpet-bg-panel);
   border: 2px solid var(--vpet-border-strong);
-  border-radius: 16px;
-  padding: 8px 10px;
+  border-radius: 18px;
+  padding: 9px 10px;
   display: flex;
   flex-wrap: wrap;
   justify-content: center;
-  gap: 6px;
-  width: 320px;
+  gap: 5px;
+  width: min(370px, calc(100% - 18px));
+  max-height: 235px;
+  overflow-y: auto;
   box-shadow: var(--vpet-shadow);
-  z-index: 40;
+  z-index: 45;
+  pointer-events: auto;
+}
+
+.vpet-root.mobile-room .action-drawer {
+  bottom: max(28px, calc(env(safe-area-inset-bottom) + 18px));
+  width: min(396px, calc(100% - 22px));
+  max-height: 265px;
 }
 
 .mini-chip {

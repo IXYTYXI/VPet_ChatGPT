@@ -1,7 +1,7 @@
 {
   "name": "vpet-gpt",
   "private": true,
-  "version": "0.3.0",
+  "version": "0.3.1",
   "description": "Cross-platform low-memory desktop, mobile (iOS/Android/PWA) & terminal/DOS pet compatible with VPet mods & ChatGPT/Codex",
   "type": "module",
   "scripts": {

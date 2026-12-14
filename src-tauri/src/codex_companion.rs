@@ -17,6 +17,48 @@ struct RowSpec {
     candidates: &'static [&'static str],
 }
 
+const MOBILE_ROW_SPECS: &[RowSpec] = &[
+    // 0..3: 4 Mood Defaults
+    RowSpec { _state: "default-happy", frames: 6, candidates: &["Default/Happy/1", "Default"] },
+    RowSpec { _state: "default-nomal", frames: 6, candidates: &["Default/Nomal/1", "Default/Normal/1", "Default"] },
+    RowSpec { _state: "default-poor", frames: 8, candidates: &["Default/PoorCondition/1", "Default"] },
+    RowSpec { _state: "default-ill", frames: 6, candidates: &["Default/Ill/1", "Default/PoorCondition/1"] },
+    // 4..9: Startup, Touch, Pinch, Raise
+    RowSpec { _state: "startup", frames: 8, candidates: &["StartUP/Happy_1", "StartUP/Happy", "StartUP/Nomal"] },
+    RowSpec { _state: "touch-head", frames: 8, candidates: &["Touch_Head/Happy/B", "Touch_Head/B_Nomal"] },
+    RowSpec { _state: "touch-body-turn", frames: 8, candidates: &["Touch_Body/Happy_Turn/B", "Touch_Body/B_Happy/tb1", "Touch_Body"] },
+    RowSpec { _state: "pinch", frames: 6, candidates: &["Pinch/Happy/B", "Pinch/Nomal/B"] },
+    RowSpec { _state: "raised-dynamic", frames: 8, candidates: &["Raise/Raised_Dynamic/Happy", "Raise/Raised_Dynamic/Nomal"] },
+    RowSpec { _state: "raised-static", frames: 6, candidates: &["Raise/Raised_Static/B_Happy", "Raise/Raised_Static/B_Nomal"] },
+    // 10..23: Rich Interactive Actions & States
+    RowSpec { _state: "dance-music", frames: 8, candidates: &["Music/B/Happy/3", "Music/Single/Happy", "Music/B/Nomal"] },
+    RowSpec { _state: "meow", frames: 8, candidates: &["IDEL/Meow/Happy/1", "IDEL/Meow/Nomal"] },
+    RowSpec { _state: "yawning", frames: 8, candidates: &["IDEL/yawning/Nomal", "IDEL/yawning/Happy"] },
+    RowSpec { _state: "sleep", frames: 6, candidates: &["Sleep/B_Happy", "Sleep/B_Nomal"] },
+    RowSpec { _state: "bubbles", frames: 8, candidates: &["IDEL/Bubbles/B"] },
+    RowSpec { _state: "tennis", frames: 8, candidates: &["IDEL/Tennis/Happy/B", "IDEL/Tennis/Nomal"] },
+    RowSpec { _state: "love520", frames: 8, candidates: &["IDEL/happy_like520"] },
+    RowSpec { _state: "squat", frames: 8, candidates: &["IDEL/Squat/B_Nomal/1", "IDEL/Squat/B_Nomal"] },
+    RowSpec { _state: "amusement", frames: 8, candidates: &["IDEL/amusement_B"] },
+    RowSpec { _state: "boring", frames: 8, candidates: &["IDEL/Boring/B_Nomal"] },
+    RowSpec { _state: "meowlook", frames: 8, candidates: &["IDEL/meowlook/Happy", "IDEL/aside/Happy/B"] },
+    RowSpec { _state: "sit-stateone", frames: 8, candidates: &["State/StateONE/B_Happy/1", "State/StateONE/B_Nomal"] },
+    RowSpec { _state: "hungry", frames: 8, candidates: &["Switch/Hunger/Nomal", "Switch/Hunger/Happy"] },
+    RowSpec { _state: "thirsty", frames: 8, candidates: &["Switch/Thirsty/Nomal"] },
+    // 24..28: Move (Walk, Crawl, Climb)
+    RowSpec { _state: "walk-right", frames: 8, candidates: &["MOVE/walk.right.faster/B_Happy", "MOVE/walk.right/B_Nomal"] },
+    RowSpec { _state: "walk-left", frames: 8, candidates: &["MOVE/walk.left.faster/B_Happy", "MOVE/walk.left/B_Nomal"] },
+    RowSpec { _state: "crawl-right", frames: 8, candidates: &["MOVE/crawl.right/B_Happy", "MOVE/crawl.right/B_Nomal"] },
+    RowSpec { _state: "crawl-left", frames: 8, candidates: &["MOVE/crawl.left/B_Happy", "MOVE/crawl.left/B_Nomal"] },
+    RowSpec { _state: "climb", frames: 4, candidates: &["MOVE/climb.left/B_Happy", "MOVE/fall.right/B_Happy"] },
+    // 29..33: Think & 4 Say Styles
+    RowSpec { _state: "think", frames: 6, candidates: &["Think/Happy/B", "Think/Nomal/B"] },
+    RowSpec { _state: "say-self", frames: 6, candidates: &["Say/Self/B_1", "Say"] },
+    RowSpec { _state: "say-shining", frames: 6, candidates: &["Say/Shining/B_1", "Say"] },
+    RowSpec { _state: "say-shy", frames: 5, candidates: &["Say/Shy/B", "Say"] },
+    RowSpec { _state: "say-serious", frames: 4, candidates: &["Say/Serious/B", "Say"] },
+];
+
 const ROW_SPECS: [RowSpec; ROWS] = [
     RowSpec {
         _state: "idle",
@@ -215,6 +257,112 @@ pub fn export_vpet_to_codex_dir(
 
     Ok(ExportCompanionResult {
         pet_id: pet_id.to_string(),
+        target_dir: target_dir.to_string_lossy().to_string(),
+        spritesheet_path: sprite_path.to_string_lossy().to_string(),
+        size_kb,
+    })
+}
+
+#[allow(dead_code)]
+pub fn export_mobile_atlas_dir(
+    pet_root: &Path,
+    target_dir: &Path,
+) -> Result<ExportCompanionResult, String> {
+    if !pet_root.is_dir() {
+        return Err(format!("角色动画目录不存在: {}", pet_root.display()));
+    }
+
+    let num_rows = MOBILE_ROW_SPECS.len();
+    let atlas_h = CELL_H * num_rows;
+    let mut row_frames: Vec<Vec<PathBuf>> = Vec::with_capacity(num_rows);
+    let mut row_bboxes: Vec<(usize, usize, usize, usize)> = Vec::with_capacity(num_rows);
+
+    let mut base_min_x = usize::MAX;
+    let mut base_min_y = usize::MAX;
+    let mut base_max_x = 0usize;
+    let mut base_max_y = 0usize;
+
+    for (idx, spec) in MOBILE_ROW_SPECS.iter().enumerate() {
+        let seq = find_png_sequence(pet_root, spec.candidates)?;
+        let sampled = sample_frames(&seq, spec.frames);
+
+        let mut r_min_x = usize::MAX;
+        let mut r_min_y = usize::MAX;
+        let mut r_max_x = 0usize;
+        let mut r_max_y = 0usize;
+
+        for p in &sampled {
+            let img = decode_png_rgba(p)?;
+            if let Some((x0, y0, x1, y1)) = alpha_bbox(&img) {
+                r_min_x = r_min_x.min(x0);
+                r_min_y = r_min_y.min(y0);
+                r_max_x = r_max_x.max(x1);
+                r_max_y = r_max_y.max(y1);
+                if idx <= 7 {
+                    base_min_x = base_min_x.min(x0);
+                    base_min_y = base_min_y.min(y0);
+                    base_max_x = base_max_x.max(x1);
+                    base_max_y = base_max_y.max(y1);
+                }
+            }
+        }
+
+        let r_box = if r_min_x < r_max_x && r_min_y < r_max_y {
+            (r_min_x, r_min_y, r_max_x, r_max_y)
+        } else {
+            (0, 0, 500, 500)
+        };
+        row_bboxes.push(r_box);
+        row_frames.push(sampled);
+    }
+
+    let standing_bbox = if base_min_x < base_max_x && base_min_y < base_max_y {
+        (base_min_x, base_min_y, base_max_x, base_max_y)
+    } else {
+        (0, 0, 500, 500)
+    };
+
+    let mut atlas = vec![0u8; ATLAS_W * atlas_h * 4];
+
+    for (row_idx, frames) in row_frames.iter().enumerate() {
+        let rb = row_bboxes[row_idx];
+        let eff_bbox = (
+            standing_bbox.0.min(rb.0),
+            standing_bbox.1.min(rb.1),
+            standing_bbox.2.max(rb.2),
+            standing_bbox.3.max(rb.3),
+        );
+        for (col_idx, frame_path) in frames.iter().enumerate() {
+            let src = decode_png_rgba(frame_path)?;
+            let cell = render_cell_premultiplied(&src, eff_bbox);
+            blit_cell(&mut atlas, col_idx * CELL_W, row_idx * CELL_H, &cell);
+        }
+    }
+
+    fs::create_dir_all(target_dir)
+        .map_err(|e| format!("无法创建移动端图集目录 {}: {e}", target_dir.display()))?;
+
+    let sprite_path = target_dir.join("spritesheet.png");
+    write_png_rgba(&sprite_path, ATLAS_W as u32, atlas_h as u32, &atlas)?;
+
+    let meta_json = serde_json::json!({
+        "id": "vpet-loris-mobile-hd",
+        "displayName": "萝莉斯 (VPet 口袋全动作版)",
+        "rows": num_rows,
+        "cols": COLS,
+        "cellWidth": CELL_W,
+        "cellHeight": CELL_H,
+        "spritesheetPath": "spritesheet.png"
+    });
+    fs::write(
+        target_dir.join("pet.json"),
+        format!("{}\n", serde_json::to_string_pretty(&meta_json).unwrap_or_default()),
+    )
+    .map_err(|e| format!("写入 pet.json 失败: {e}"))?;
+
+    let size_kb = (fs::metadata(&sprite_path).map(|m| m.len()).unwrap_or(0) / 1024) as usize;
+    Ok(ExportCompanionResult {
+        pet_id: "vpet-loris-mobile-hd".to_string(),
         target_dir: target_dir.to_string_lossy().to_string(),
         spritesheet_path: sprite_path.to_string_lossy().to_string(),
         size_kb,

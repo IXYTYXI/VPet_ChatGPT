@@ -4,24 +4,23 @@ import { AnimClip, AnimatType, GraphType, LoadedPetModel } from "./petLoader";
 function makeAtlasFrames(row: number, count: number, durationMs = 135) {
   return Array.from({ length: count }, (_, col) => ({
     filePath: `atlas://${row}:${col}`,
-    durationMs: col === count - 1 ? durationMs + 100 : durationMs,
+    durationMs: col === count - 1 ? durationMs + 90 : durationMs,
   }));
 }
 
 /**
  * Builds an instant-loading HD `LoadedPetModel` backed by `./mobile-pet/spritesheet.png`
- * (8x9 grid of 192x208 RGBA frames) so Mobile PWA (iOS/Android), Native Android APK,
- * and Native iOS App work offline out-of-the-box with zero filesystem setup!
+ * (34-row x 8-col grid of 192x208 RGBA frames) so Mobile PWA (iOS/Android), Native Android APK,
+ * and Native iOS App support 25+ authentic VPet animations offline out-of-the-box!
  */
 export function buildEmbeddedMobilePetModel(): LoadedPetModel {
   const modManifest: VPetModManifest = {
-    modName: "内置口袋角色 (HD)",
+    modName: "内置口袋全动作包 (34态 HD)",
     author: "LorisYounger / VPet-GPT",
-    intro: "内置高清萝莉斯口袋桌宠包（支持离线 PWA / iOS / Android）",
-    version: "0.3.0",
+    intro: "内置 34 组高清萝莉斯独立动作精灵图（离线支持比心、吹泡泡、打网球、跳舞、捏脸、坐姿、睡觉、爬行等）",
+    version: "0.3.1",
   };
 
-  // Hitboxes scaled to the cropped 192x208 cell mapped into 500x500 logical coordinates
   const config: VPetConfig = {
     id: "vup-mobile",
     petName: "萝莉斯",
@@ -30,7 +29,7 @@ export function buildEmbeddedMobilePetModel(): LoadedPetModel {
     tags: ["vup", "mobile", "pwa"],
     touchHead: { x: 105, y: 15, w: 290, h: 195 },
     touchBody: { x: 120, y: 220, w: 260, h: 250 },
-    pinch: { x: 115, y: 130, w: 120, h: 90 },
+    pinch: { x: 115, y: 130, w: 125, h: 95 },
     raisePoint: {
       Happy: { x: 250, y: 130 },
       Nomal: { x: 250, y: 130 },
@@ -40,6 +39,8 @@ export function buildEmbeddedMobilePetModel(): LoadedPetModel {
     moves: [
       { graph: "walk.right", speedX: 14, speedY: 0, distance: 6, modeMask: 14 },
       { graph: "walk.left", speedX: -14, speedY: 0, distance: 6, modeMask: 14 },
+      { graph: "crawl.right", speedX: 9, speedY: 0, distance: 5, modeMask: 14 },
+      { graph: "crawl.left", speedX: -9, speedY: 0, distance: 5, modeMask: 14 },
     ],
   };
 
@@ -55,7 +56,7 @@ export function buildEmbeddedMobilePetModel(): LoadedPetModel {
     isLoop = false
   ) => {
     clips.push({
-      id: `mobile::${graphType}::${name}::${mood}::${animat}`,
+      id: `mobile::${graphType}::${name}::${mood}::${animat}::r${row}`,
       graphType,
       name,
       animat,
@@ -68,39 +69,49 @@ export function buildEmbeddedMobilePetModel(): LoadedPetModel {
 
   const clips: AnimClip[] = [];
 
-  // Row 0: Idle breathing (Happy & Nomal), Row 5: PoorCondition / Ill
-  add(clips, "Default", "default", "Single", "Nomal", 0, 6, 180, true);
+  // Rows 0..3: 4 distinct Mood Idle Defaults!
   add(clips, "Default", "default", "Single", "Happy", 0, 6, 165, true);
-  add(clips, "Default", "default", "Single", "PoorCondition", 5, 8, 160, true);
-  add(clips, "Default", "default", "Single", "Ill", 5, 8, 190, true);
+  add(clips, "Default", "default", "Single", "Nomal", 1, 6, 180, true);
+  add(clips, "Default", "default", "Single", "PoorCondition", 2, 8, 160, true);
+  add(clips, "Default", "default", "Single", "Ill", 3, 6, 195, true);
 
-  // Row 3: Waving / StartUP / Say::self
-  add(clips, "StartUP", "startup", "Single", "Nomal", 3, 4, 150);
-  add(clips, "Say", "self", "B_Loop", "Nomal", 3, 4, 145, true);
+  // Rows 4..9: Startup, Touch Head, Touch Body (Turn), Real Pinch, Raised Dynamic & Static
+  add(clips, "StartUP", "startup", "Single", "Happy", 4, 8, 130);
+  add(clips, "Touch_Head", "touch_head", "B_Loop", "Happy", 5, 8, 120);
+  add(clips, "Touch_Body", "touch_body", "B_Loop", "Happy", 6, 8, 125);
+  add(clips, "Common", "pinch", "B_Loop", "Happy", 7, 6, 130);
+  add(clips, "Raised_Dynamic", "raised_dynamic", "Single", "Happy", 8, 8, 95, true);
+  add(clips, "Raised_Static", "raised_static", "B_Loop", "Happy", 9, 6, 150, true);
 
-  // Row 4: Happy Jump / Touch_Head / Say::shining / Dance
-  add(clips, "Touch_Head", "touch_head", "Single", "Happy", 4, 5, 135);
-  add(clips, "Touch_Head", "touch_head", "Single", "Nomal", 4, 5, 135);
-  add(clips, "Say", "shining", "B_Loop", "Happy", 4, 5, 135, true);
-  add(clips, "Common", "music", "B_Loop", "Happy", 4, 5, 130, true);
+  // Rows 10..23: Rich Interactive Actions & States!
+  add(clips, "Common", "music", "B_Loop", "Happy", 10, 8, 125, true);
+  add(clips, "Idel", "meow", "Single", "Happy", 11, 8, 135);
+  add(clips, "Idel", "yawning", "Single", "Nomal", 12, 8, 150);
+  add(clips, "Sleep", "sleep", "B_Loop", "Happy", 13, 6, 240, true);
+  add(clips, "Idel", "bubbles", "B_Loop", "Happy", 14, 8, 145, true);
+  add(clips, "Idel", "tennis", "B_Loop", "Happy", 15, 8, 115, true);
+  add(clips, "Idel", "like520", "Single", "Happy", 16, 8, 135);
+  add(clips, "Idel", "squat", "B_Loop", "Nomal", 17, 8, 150, true);
+  add(clips, "Idel", "amusement", "B_Loop", "Happy", 18, 8, 125, true);
+  add(clips, "Idel", "boring", "B_Loop", "Nomal", 19, 8, 165, true);
+  add(clips, "Idel", "meowlook", "Single", "Happy", 20, 8, 140);
+  add(clips, "StateONE", "state", "B_Loop", "Happy", 21, 8, 175, true);
+  add(clips, "Switch_Hunger", "switch_hunger", "Single", "Nomal", 22, 8, 140);
+  add(clips, "Switch_Thirsty", "switch_thirsty", "Single", "Nomal", 23, 8, 140);
 
-  // Row 6: Shy / Touch_Body / Pinch / Sleep / Meow
-  add(clips, "Touch_Body", "touch_body", "Single", "Nomal", 6, 6, 145);
-  add(clips, "Common", "pinch", "Single", "Nomal", 5, 8, 130);
-  add(clips, "Say", "shy", "B_Loop", "Nomal", 6, 6, 150, true);
-  add(clips, "Idel", "meow", "Single", "Nomal", 6, 6, 150);
-  add(clips, "Idel", "yawning", "Single", "Nomal", 0, 6, 180);
-  add(clips, "Sleep", "sleep", "B_Loop", "Nomal", 6, 6, 240, true);
+  // Rows 24..28: Walk, Crawl, Climb
+  add(clips, "Move", "walk.right", "B_Loop", "Happy", 24, 8, 115, true);
+  add(clips, "Move", "walk.left", "B_Loop", "Happy", 25, 8, 115, true);
+  add(clips, "Move", "crawl.right", "B_Loop", "Happy", 26, 8, 130, true);
+  add(clips, "Move", "crawl.left", "B_Loop", "Happy", 27, 8, 130, true);
+  add(clips, "Move", "climb.left", "B_Loop", "Happy", 28, 4, 145, true);
 
-  // Row 7: Thinking, Row 8: Serious Review
-  add(clips, "Common", "think", "B_Loop", "Nomal", 7, 6, 140, true);
-  add(clips, "Say", "serious", "B_Loop", "Nomal", 8, 6, 150, true);
-
-  // Row 1 & 2: Walk right / left & Raised Dynamic/Static
-  add(clips, "Move", "walk.right", "B_Loop", "Nomal", 1, 8, 120, true);
-  add(clips, "Move", "walk.left", "B_Loop", "Nomal", 2, 8, 120, true);
-  add(clips, "Raised_Dynamic", "raised_dynamic", "Single", "Nomal", 4, 5, 110, true);
-  add(clips, "Raised_Static", "raised_static", "B_Loop", "Nomal", 6, 6, 150, true);
+  // Rows 29..33: Think & 4 Say Styles
+  add(clips, "Common", "think", "B_Loop", "Happy", 29, 6, 140, true);
+  add(clips, "Say", "self", "B_Loop", "Nomal", 30, 6, 140, true);
+  add(clips, "Say", "shining", "B_Loop", "Happy", 31, 6, 130, true);
+  add(clips, "Say", "shy", "B_Loop", "Nomal", 32, 5, 150, true);
+  add(clips, "Say", "serious", "B_Loop", "Nomal", 33, 4, 155, true);
 
   const byTypeAndName = new Map<string, AnimClip[]>();
   const namesByType = new Map<GraphType, string[]>();

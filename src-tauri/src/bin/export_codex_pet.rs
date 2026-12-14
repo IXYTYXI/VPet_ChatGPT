@@ -11,9 +11,13 @@ fn main() {
     let mut description =
         "虚拟桌宠模拟器 (VPet) 默认角色萝莉斯 — 元气满满的桌面编程伙伴".to_string();
     let mut out_dir: Option<PathBuf> = None;
+    let mut mobile_atlas = false;
 
     while let Some(arg) = args.next() {
         match arg.as_str() {
+            "--mobile-atlas" => {
+                mobile_atlas = true;
+            }
             "--pet-root" => {
                 if let Some(v) = args.next() {
                     pet_root = PathBuf::from(v);
@@ -40,6 +44,22 @@ fn main() {
                 }
             }
             _ => {}
+        }
+    }
+
+    if mobile_atlas {
+        let target_dir = out_dir.unwrap_or_else(|| PathBuf::from("public/mobile-pet"));
+        match codex_companion::export_mobile_atlas_dir(&pet_root, &target_dir) {
+            Ok(res) => {
+                println!("==> 已生成 34 态全动作移动端高清精灵图集:");
+                println!("    目录:   {}", res.target_dir);
+                println!("    精灵图: {} ({} KB)", res.spritesheet_path, res.size_kb);
+                return;
+            }
+            Err(err) => {
+                eprintln!("导出移动端图集失败: {err}");
+                std::process::exit(1);
+            }
         }
     }
 
