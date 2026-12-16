@@ -12,11 +12,15 @@ fn main() {
         "虚拟桌宠模拟器 (VPet) 默认角色萝莉斯 — 元气满满的桌面编程伙伴".to_string();
     let mut out_dir: Option<PathBuf> = None;
     let mut mobile_atlas = false;
+    let mut export_pack = false;
 
     while let Some(arg) = args.next() {
         match arg.as_str() {
             "--mobile-atlas" => {
                 mobile_atlas = true;
+            }
+            "--pack" => {
+                export_pack = true;
             }
             "--pet-root" => {
                 if let Some(v) = args.next() {
@@ -58,6 +62,34 @@ fn main() {
             }
             Err(err) => {
                 eprintln!("导出移动端图集失败: {err}");
+                std::process::exit(1);
+            }
+        }
+    }
+
+    if export_pack {
+        let pets_root = out_dir.unwrap_or_else(codex_companion::codex_pets_root);
+        match codex_companion::export_vpet_theme_pack_to_codex(
+            &pet_root,
+            &pets_root,
+            &pet_id,
+            &display_name,
+        ) {
+            Ok(list) => {
+                println!(
+                    "==> 已生成 {} 套 ChatGPT v2 (11行鼠标视线跟随) 智能伙伴动作套装:",
+                    list.len()
+                );
+                for res in list {
+                    println!(
+                        "    - {:<18} -> {} ({} KB)",
+                        res.pet_id, res.target_dir, res.size_kb
+                    );
+                }
+                return;
+            }
+            Err(err) => {
+                eprintln!("导出伙伴套装失败: {err}");
                 std::process::exit(1);
             }
         }

@@ -180,15 +180,13 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
     setExportNotice(null);
     try {
       const slug = pet.petId === "0000_core::vup" ? "vpet-loris" : `vpet-${pet.config.id}`;
-      const res = await invoke<ExportCompanionResult>("export_pet_to_codex", {
+      const list = await invoke<ExportCompanionResult[]>("export_pet_pack_to_codex", {
         petRootAbs: pet.petRootAbs,
-        petId: slug,
-        displayName: `${pet.config.petName} (VPet)`,
-        description:
-          pet.config.intro || `${pet.config.petName} — 由 VPet-GPT 转换的桌面智能伙伴`,
+        basePetId: slug,
+        baseName: pet.config.petName,
       });
       setExportNotice(
-        `✅ 已安装至 ${res.targetDir} (${res.sizeKb} KB)！请前往 ChatGPT 桌面版「迷你界面和智能伙伴」点击右上角刷新 ↻ 即可看到并启用！`
+        `✅ 已安装 ${list.length} 套 v2 (含鼠标视线跟随) 动作分身（经典元气 / 比心泡泡 / 网球爬爬 / 坐姿打盹）至 ~/.codex/pets/！请前往 ChatGPT 桌面版「迷你界面和智能伙伴」点右上角刷新 ↻ 即可自由切换！`
       );
     } catch (err) {
       setExportNotice(`❌ 导出失败: ${err instanceof Error ? err.message : String(err)}`);
@@ -638,7 +636,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                       title="转换并安装到 ~/.codex/pets/，在 ChatGPT 桌面版智能伙伴中直接使用"
                     >
                       <Sparkles size={12} />
-                      {exportingPetId === pet.petId ? "生成中..." : "装入 ChatGPT 伙伴"}
+                      {exportingPetId === pet.petId ? "生成中..." : "装入 4 套 ChatGPT 伙伴"}
                     </button>
                   )}
                 </div>

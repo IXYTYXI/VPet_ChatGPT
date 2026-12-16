@@ -7,9 +7,9 @@ use std::path::{Path, PathBuf};
 const CELL_W: usize = 192;
 const CELL_H: usize = 208;
 const COLS: usize = 8;
-const ROWS: usize = 9;
+const CODEX_V2_ROWS: usize = 11;
 const ATLAS_W: usize = CELL_W * COLS; // 1536
-const ATLAS_H: usize = CELL_H * ROWS; // 1872
+const CODEX_V2_ATLAS_H: usize = CELL_H * CODEX_V2_ROWS; // 2288
 
 struct RowSpec {
     _state: &'static str,
@@ -59,7 +59,14 @@ const MOBILE_ROW_SPECS: &[RowSpec] = &[
     RowSpec { _state: "say-serious", frames: 4, candidates: &["Say/Serious/B", "Say"] },
 ];
 
-const ROW_SPECS: [RowSpec; ROWS] = [
+struct CodexThemePreset {
+    id_suffix: &'static str,
+    title_suffix: &'static str,
+    description: &'static str,
+    rows: [RowSpec; CODEX_V2_ROWS],
+}
+
+const DEFAULT_CODEX_V2_ROWS: [RowSpec; CODEX_V2_ROWS] = [
     RowSpec {
         _state: "idle",
         frames: 6,
@@ -89,8 +96,8 @@ const ROW_SPECS: [RowSpec; ROWS] = [
         _state: "waving",
         frames: 4,
         candidates: &[
-            "Say/Self/B_1",
             "StartUP/Happy_1",
+            "Say/Self/B_1",
             "StartUP/Happy",
             "StartUP/Nomal",
             "Say",
@@ -121,8 +128,8 @@ const ROW_SPECS: [RowSpec; ROWS] = [
         _state: "waiting",
         frames: 6,
         candidates: &[
-            "Say/Shy/B",
             "IDEL/Meow/Happy/1",
+            "Say/Shy/B",
             "IDEL/aside/Happy/B",
             "Touch_Body",
         ],
@@ -130,12 +137,85 @@ const ROW_SPECS: [RowSpec; ROWS] = [
     RowSpec {
         _state: "running",
         frames: 6,
-        candidates: &["Think/Nomal/B", "Think/Happy/B", "Think", "State/StateONE/B_Nomal"],
+        candidates: &["Think/Happy/B", "Think/Nomal/B", "Think", "State/StateONE/B_Nomal"],
     },
     RowSpec {
         _state: "review",
         frames: 6,
-        candidates: &["Say/Serious/B", "Say/Shining/B_2", "State/StateONE/B_Happy", "Say"],
+        candidates: &["Say/Shining/B_1", "Say/Serious/B", "State/StateONE/B_Happy", "Say"],
+    },
+    RowSpec {
+        _state: "look-clockwise-1",
+        frames: 8,
+        candidates: &["IDEL/meowlook/Happy", "IDEL/aside/Happy/B", "Default/Happy/1"],
+    },
+    RowSpec {
+        _state: "look-clockwise-2",
+        frames: 8,
+        candidates: &["IDEL/aside/Happy/B", "IDEL/meowlook/Happy", "Default/Happy/2"],
+    },
+];
+
+const CODEX_THEME_PRESETS: &[CodexThemePreset] = &[
+    CodexThemePreset {
+        id_suffix: "",
+        title_suffix: "经典元气版",
+        description: "v2 鼠标视线跟随 · 悬停摸头、等待喵喵卖萌、歪头思考、星星眼汇报",
+        rows: DEFAULT_CODEX_V2_ROWS,
+    },
+    CodexThemePreset {
+        id_suffix: "-love",
+        title_suffix: "比心泡泡版",
+        description: "v2 鼠标视线跟随 · 悬停双手比心520、等待吹七彩泡泡、戴耳机听歌思考、华丽转圈完成",
+        rows: [
+            RowSpec { _state: "idle", frames: 6, candidates: &["Default/Happy/2", "Default/Happy/1", "Default"] },
+            RowSpec { _state: "running-right", frames: 8, candidates: &["MOVE/walk.right.faster/B_Happy", "MOVE/walk.right"] },
+            RowSpec { _state: "running-left", frames: 8, candidates: &["MOVE/walk.left.faster/B_Happy", "MOVE/walk.left"] },
+            RowSpec { _state: "waving", frames: 4, candidates: &["IDEL/amusement_B", "StartUP/Happy_1", "Say"] },
+            RowSpec { _state: "jumping", frames: 5, candidates: &["IDEL/happy_like520", "Touch_Head/Happy/B"] },
+            RowSpec { _state: "failed", frames: 8, candidates: &["IDEL/Boring/B_Nomal", "Default/PoorCondition/1"] },
+            RowSpec { _state: "waiting", frames: 6, candidates: &["IDEL/Bubbles/B", "IDEL/Meow/Happy/1"] },
+            RowSpec { _state: "running", frames: 6, candidates: &["Music/B/Happy/3", "Music/Single/Happy", "Think/Happy/B"] },
+            RowSpec { _state: "review", frames: 6, candidates: &["Touch_Body/Happy_Turn/B", "Say/Shining/B_1"] },
+            RowSpec { _state: "look-1", frames: 8, candidates: &["IDEL/meowlook/Happy", "Default/Happy/1"] },
+            RowSpec { _state: "look-2", frames: 8, candidates: &["IDEL/aside/Happy/B", "IDEL/meowlook/Happy"] },
+        ],
+    },
+    CodexThemePreset {
+        id_suffix: "-sport",
+        title_suffix: "网球爬爬版",
+        description: "v2 鼠标视线跟随 · 悬停挥拍打网球、左右趴地爬行、等待蹲下画圈、报错肚饿馋嘴",
+        rows: [
+            RowSpec { _state: "idle", frames: 6, candidates: &["IDEL/amusement_B", "Default/Happy/1", "Default"] },
+            RowSpec { _state: "running-right", frames: 8, candidates: &["MOVE/crawl.right/B_Happy", "MOVE/walk.right.faster/B_Happy"] },
+            RowSpec { _state: "running-left", frames: 8, candidates: &["MOVE/crawl.left/B_Happy", "MOVE/walk.left.faster/B_Happy"] },
+            RowSpec { _state: "waving", frames: 4, candidates: &["MOVE/climb.left/B_Happy", "StartUP/Happy_1"] },
+            RowSpec { _state: "jumping", frames: 5, candidates: &["IDEL/Tennis/Happy/B", "Touch_Head/Happy/B"] },
+            RowSpec { _state: "failed", frames: 8, candidates: &["Switch/Hunger/Nomal", "Default/PoorCondition/1"] },
+            RowSpec { _state: "waiting", frames: 6, candidates: &["IDEL/Squat/B_Nomal/1", "IDEL/Squat/B_Nomal"] },
+            RowSpec { _state: "running", frames: 6, candidates: &["Music/Single/Happy", "Think/Happy/B"] },
+            RowSpec { _state: "review", frames: 6, candidates: &["IDEL/happy_like520", "Say/Shining/B_1"] },
+            RowSpec { _state: "look-1", frames: 8, candidates: &["IDEL/meowlook/Happy", "Default/Happy/1"] },
+            RowSpec { _state: "look-2", frames: 8, candidates: &["IDEL/aside/Happy/B", "IDEL/meowlook/Happy"] },
+        ],
+    },
+    CodexThemePreset {
+        id_suffix: "-cozy",
+        title_suffix: "坐姿打盹版",
+        description: "v2 鼠标视线跟随 · 平时乖巧坐姿陪伴、悬停揪脸蛋、等待钻被窝打盹、思考伸懒腰哈欠",
+        rows: [
+            RowSpec { _state: "idle", frames: 6, candidates: &["State/StateONE/B_Happy/1", "State/StateONE/B_Nomal", "Default"] },
+            RowSpec { _state: "running-right", frames: 8, candidates: &["MOVE/walk.right/B_Nomal", "MOVE/walk.right"] },
+            RowSpec { _state: "running-left", frames: 8, candidates: &["MOVE/walk.left/B_Nomal", "MOVE/walk.left"] },
+            RowSpec { _state: "waving", frames: 4, candidates: &["Say/Shy/B", "StartUP/Nomal"] },
+            RowSpec { _state: "jumping", frames: 5, candidates: &["Pinch/Happy/B", "Pinch/Nomal/B", "Touch_Head"] },
+            RowSpec { _state: "failed", frames: 8, candidates: &["Switch/Thirsty/Nomal", "Default/Ill/1"] },
+            RowSpec { _state: "waiting", frames: 6, candidates: &["Sleep/B_Happy", "Sleep/B_Nomal"] },
+            RowSpec { _state: "running", frames: 6, candidates: &["IDEL/yawning/Nomal", "Think/Nomal/B"] },
+            RowSpec { _state: "review", frames: 6, candidates: &["Say/Serious/B", "State/StateONE/B_Happy/1"] },
+            RowSpec { _state: "look-1", frames: 8, candidates: &["IDEL/aside/Happy/B", "State/StateONE/B_Happy/1"] },
+            RowSpec { _state: "look-2", frames: 8, candidates: &["IDEL/meowlook/Happy", "State/StateONE/B_Happy/1"] },
+        ],
     },
 ];
 
@@ -188,48 +268,112 @@ pub fn export_vpet_to_codex_dir(
     display_name: &str,
     description: &str,
 ) -> Result<ExportCompanionResult, String> {
+    export_vpet_to_codex_dir_with_rows(
+        pet_root,
+        target_dir,
+        pet_id,
+        display_name,
+        description,
+        &DEFAULT_CODEX_V2_ROWS,
+    )
+}
+
+pub fn export_vpet_theme_pack_to_codex(
+    pet_root: &Path,
+    pets_root: &Path,
+    base_pet_id: &str,
+    base_name: &str,
+) -> Result<Vec<ExportCompanionResult>, String> {
+    let mut results = Vec::with_capacity(CODEX_THEME_PRESETS.len());
+    for preset in CODEX_THEME_PRESETS {
+        let full_id = format!("{base_pet_id}{}", preset.id_suffix);
+        let full_name = format!("{base_name} · {}", preset.title_suffix);
+        let dir = pets_root.join(&full_id);
+        let res = export_vpet_to_codex_dir_with_rows(
+            pet_root,
+            &dir,
+            &full_id,
+            &full_name,
+            preset.description,
+            &preset.rows,
+        )?;
+        results.push(res);
+    }
+    Ok(results)
+}
+
+fn export_vpet_to_codex_dir_with_rows(
+    pet_root: &Path,
+    target_dir: &Path,
+    pet_id: &str,
+    display_name: &str,
+    description: &str,
+    specs: &[RowSpec; CODEX_V2_ROWS],
+) -> Result<ExportCompanionResult, String> {
     if !pet_root.is_dir() {
         return Err(format!("角色动画目录不存在: {}", pet_root.display()));
     }
 
-    let mut row_frames: Vec<Vec<PathBuf>> = Vec::with_capacity(ROWS);
-    let mut all_paths: Vec<PathBuf> = Vec::new();
+    let mut row_frames: Vec<Vec<PathBuf>> = Vec::with_capacity(CODEX_V2_ROWS);
+    let mut row_bboxes: Vec<(usize, usize, usize, usize)> = Vec::with_capacity(CODEX_V2_ROWS);
+    let mut base_min_x = usize::MAX;
+    let mut base_min_y = usize::MAX;
+    let mut base_max_x = 0usize;
+    let mut base_max_y = 0usize;
 
-    for spec in &ROW_SPECS {
+    for (idx, spec) in specs.iter().enumerate() {
         let seq = find_png_sequence(pet_root, spec.candidates)?;
         let sampled = sample_frames(&seq, spec.frames);
-        all_paths.extend(sampled.iter().cloned());
+
+        let mut r_min_x = usize::MAX;
+        let mut r_min_y = usize::MAX;
+        let mut r_max_x = 0usize;
+        let mut r_max_y = 0usize;
+
+        for p in &sampled {
+            let img = decode_png_rgba(p)?;
+            if let Some((x0, y0, x1, y1)) = alpha_bbox(&img) {
+                r_min_x = r_min_x.min(x0);
+                r_min_y = r_min_y.min(y0);
+                r_max_x = r_max_x.max(x1);
+                r_max_y = r_max_y.max(y1);
+                if idx == 0 || idx >= 9 {
+                    base_min_x = base_min_x.min(x0);
+                    base_min_y = base_min_y.min(y0);
+                    base_max_x = base_max_x.max(x1);
+                    base_max_y = base_max_y.max(y1);
+                }
+            }
+        }
+
+        let r_box = if r_min_x < r_max_x && r_min_y < r_max_y {
+            (r_min_x, r_min_y, r_max_x, r_max_y)
+        } else {
+            (0, 0, 500, 500)
+        };
+        row_bboxes.push(r_box);
         row_frames.push(sampled);
     }
 
-    // Decode unique frames & compute union bounding box for rock-steady framing
-    let mut min_x = usize::MAX;
-    let mut min_y = usize::MAX;
-    let mut max_x = 0usize;
-    let mut max_y = 0usize;
-
-    for p in &all_paths {
-        let img = decode_png_rgba(p)?;
-        if let Some((x0, y0, x1, y1)) = alpha_bbox(&img) {
-            min_x = min_x.min(x0);
-            min_y = min_y.min(y0);
-            max_x = max_x.max(x1);
-            max_y = max_y.max(y1);
-        }
-    }
-
-    let union_bbox = if min_x < max_x && min_y < max_y {
-        (min_x, min_y, max_x, max_y)
+    let standing_bbox = if base_min_x < base_max_x && base_min_y < base_max_y {
+        (base_min_x, base_min_y, base_max_x, base_max_y)
     } else {
         (0, 0, 500, 500)
     };
 
-    let mut atlas = vec![0u8; ATLAS_W * ATLAS_H * 4];
+    let mut atlas = vec![0u8; ATLAS_W * CODEX_V2_ATLAS_H * 4];
 
     for (row_idx, frames) in row_frames.iter().enumerate() {
+        let rb = row_bboxes[row_idx];
+        let eff_bbox = (
+            standing_bbox.0.min(rb.0),
+            standing_bbox.1.min(rb.1),
+            standing_bbox.2.max(rb.2),
+            standing_bbox.3.max(rb.3),
+        );
         for (col_idx, frame_path) in frames.iter().enumerate() {
             let src = decode_png_rgba(frame_path)?;
-            let cell = render_cell_premultiplied(&src, union_bbox);
+            let cell = render_cell_premultiplied(&src, eff_bbox);
             blit_cell(&mut atlas, col_idx * CELL_W, row_idx * CELL_H, &cell);
         }
     }
@@ -239,13 +383,13 @@ pub fn export_vpet_to_codex_dir(
 
     let sprite_name = "spritesheet.png";
     let sprite_path = target_dir.join(sprite_name);
-    write_png_rgba(&sprite_path, ATLAS_W as u32, ATLAS_H as u32, &atlas)?;
+    write_png_rgba(&sprite_path, ATLAS_W as u32, CODEX_V2_ATLAS_H as u32, &atlas)?;
 
     let manifest = CodexPetManifest {
         id: pet_id,
         display_name,
         description,
-        sprite_version_number: 1,
+        sprite_version_number: 2,
         spritesheet_path: sprite_name,
     };
     let manifest_json = serde_json::to_string_pretty(&manifest)

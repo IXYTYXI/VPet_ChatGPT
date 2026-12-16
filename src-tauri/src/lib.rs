@@ -257,6 +257,42 @@ async fn export_pet_to_codex(
 }
 
 #[tauri::command]
+async fn export_pet_pack_to_codex(
+    pet_root_abs: String,
+    base_pet_id: String,
+    base_name: String,
+) -> Result<Vec<ExportCompanionResult>, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let slug: String = base_pet_id
+            .chars()
+            .map(|c| {
+                if c.is_ascii_alphanumeric() || c == '-' || c == '_' {
+                    c.to_ascii_lowercase()
+                } else {
+                    '-'
+                }
+            })
+            .collect::<String>()
+            .trim_matches('-')
+            .to_string();
+        let safe_id = if slug.is_empty() {
+            "vpet-loris".to_string()
+        } else {
+            slug
+        };
+        let pets_root = codex_companion::codex_pets_root();
+        codex_companion::export_vpet_theme_pack_to_codex(
+            std::path::Path::new(&pet_root_abs),
+            &pets_root,
+            &safe_id,
+            &base_name,
+        )
+    })
+    .await
+    .map_err(|e| format!("导出智能伙伴动作套装任务异常: {e}"))?
+}
+
+#[tauri::command]
 fn get_mobile_gateway_status(state: State<'_, AppState>) -> MobileGatewayStatus {
     state.mobile_gateway.status()
 }
@@ -418,6 +454,7 @@ pub fn run() {
             check_codex_auth,
             codex_session_chat,
             export_pet_to_codex,
+            export_pet_pack_to_codex,
             get_mobile_gateway_status,
             toggle_mobile_gateway,
         ])
