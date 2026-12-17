@@ -1,4 +1,4 @@
-const CACHE_NAME = "vpet-gpt-pwa-v0.3.1";
+const CACHE_NAME = "vpet-gpt-pwa-v0.3.2";
 const CORE_ASSETS = [
   "./",
   "./index.html",
